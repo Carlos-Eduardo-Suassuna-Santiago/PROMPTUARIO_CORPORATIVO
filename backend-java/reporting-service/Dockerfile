@@ -5,7 +5,7 @@ WORKDIR /workspace
 COPY reporting-service/pom.xml .
 RUN mvn -B dependency:go-offline
 COPY reporting-service/src ./src
-RUN mvn -B clean package -DskipTests
+RUN mvn -B clean package
 
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache curl

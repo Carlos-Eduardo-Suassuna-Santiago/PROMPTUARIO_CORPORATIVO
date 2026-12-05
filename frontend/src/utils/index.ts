@@ -125,6 +125,8 @@ export function getErrorMessage(error: unknown): string {
     const axiosError = error as { response?: { status?: number; data?: { detail?: any; message?: string; error?: string } } }
     const data = axiosError.response?.data
     const detail = data?.detail
+    if (axiosError.response?.status === 404) return 'O recurso solicitado não foi encontrado.'
+    if (axiosError.response?.status === 503) return 'O serviço está temporariamente indisponível. Tente novamente em instantes.'
     if (typeof detail === 'string') return detail
     if (Array.isArray(detail)) {
       return detail.map(d => d.msg || JSON.stringify(d)).join(', ')

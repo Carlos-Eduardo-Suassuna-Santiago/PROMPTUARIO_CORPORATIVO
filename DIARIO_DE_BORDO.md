@@ -17,6 +17,7 @@
 - [2026-11-26](#2026-11-26--estabilizaÃ§Ã£o-de-runtime-frontend-e-runners-de-validaÃ§Ã£o)
 - [2026-11-25 — Fase O0: Baseline de Observabilidade](#2026-11-25)
 - [2026-11-25 — Fase O1: Regras de Alerta e Dashboard Grafana — Entrada mais recente](#2026-11-25--fase-o1-atualização-de-scrape-alertas-e-dashboard-grafana)
+- [2026-12-05 — Implementação do Módulo de Auditoria](#2026-12-05)
 
 ---
 
@@ -1536,4 +1537,79 @@ Concluída a Fase O4 da migração de observabilidade. O relatório final de enc
 ### Resumo do Dia
 
 O projeto avançou na estabilização operacional e na validação automatizada: o runtime Docker foi corrigido, o frontend teve seus testes estabilizados e as suítes de smoke, segurança, carga, mutação e E2E passaram a contar com runners reproduzíveis e documentação própria.
+
+---
+
+## 2026-12-05
+
+### 📋 Implementação Proposta
+
+- Diagnosticar e corrigir o erro `404 Not Found` em `GET /api/v1/audit/summary` exibido na área administrativa do PROMPTUÁRIO EHR.
+- Implementar no backend Java os endpoints necessários aos três painéis da página de Auditoria, utilizando registros persistidos e sem dados simulados.
+- Reforçar autenticação, autorização, tratamento de erros e comportamento de atualização das consultas no frontend.
+- Validar a solução com testes unitários, integração HTTP e cenário E2E no navegador.
+
+---
+
+### ✅ O que foi Implementado
+
+- **Diagnóstico da causa-raiz**:
+  - Confirmado que o Gateway encaminhava `/api/v1/audit/**` corretamente ao `reporting-service` Java.
+  - Identificado que os endpoints de auditoria existiam apenas no serviço Python legado e não haviam sido portados para o serviço Java, resultando no `404`.
+- **API de Auditoria no `reporting-service`**:
+  - Criados `GET /api/v1/audit/summary`, `/suspicious`, `/logs` e `/export`.
+  - Implementada agregação dos registros reais das tabelas `audit_logs` dos bancos IAM e Patient-Clinical, mantendo esses bancos como fontes de verdade.
+  - Adicionados filtros por serviço, tabela, operação, usuário e intervalo de datas, além de ordenação e paginação global.
+  - Implementada detecção de exclusões em massa e falhas repetidas de autenticação.
+  - Implementada exportação CSV limitada a 10.000 registros, com UTF-8, escaping, proteção contra formula injection e minimização de dados sensíveis.
+  - Adicionados timeouts de conexão/consulta, SQL parametrizado e respostas sanitizadas para parâmetros inválidos ou fontes indisponíveis.
+  - Nenhuma migration foi necessária, pois as estruturas `audit_logs` já existiam nos dois bancos consultados.
+- **Segurança e RBAC**:
+  - Configurado o `reporting-service` como OAuth2 Resource Server para validar assinatura e expiração dos JWTs.
+  - Mapeado o claim `role` para autoridades Spring Security e restringidas as rotas de auditoria a `ROLE_ADMIN`.
+  - Mantida verificação adicional da identidade administrativa propagada pelo Gateway.
+  - Não foram criadas operações de alteração ou exclusão de registros de auditoria.
+- **Frontend**:
+  - Tipados os contratos de resumo, atividades suspeitas, logs e paginação.
+  - Mantidos os painéis `Resumo`, `Atividades Suspeitas` e `Logs Detalhados`, com estados de carregamento, vazio e erro em português.
+  - Diferenciadas as mensagens para respostas `403`, `404` e `503`.
+  - Desativados retries para erros HTTP permanentes `4xx`; falhas transitórias continuam limitadas a duas tentativas.
+  - Configurados `staleTime`, desativação de refetch ao focar a janela e interrupção do polling após erro.
+  - Corrigido o ciclo de vida do `blob URL` usado na exportação CSV.
+  - Habilitadas as flags `v7_startTransition` e `v7_relativeSplatPath` do React Router.
+- **Automação e infraestrutura**:
+  - Adicionadas ao Docker Compose as conexões do `reporting-service` com os bancos IAM e Patient-Clinical e as respectivas dependências de saúde.
+  - Alterado o Dockerfile do serviço para executar os testes Maven durante o build.
+  - Criados testes unitários do controller e cenário Playwright cobrindo login, quatro endpoints, três painéis e ausência do erro `Not Found`.
+- Implementação registrada no commit `47bfc6d` (`feat(audit): implementa auditoria integrada no reporting`), na branch `develop`.
+
+---
+
+### ❌ O que deu Erro
+
+- O host não possuía o executável Maven; a compilação e os testes do serviço foram executados de forma reproduzível durante o build Docker.
+- O navegador Chromium gerenciado pelo Playwright não estava instalado. O teste E2E foi configurado para utilizar o Brave disponível no sistema por meio de `E2E_BROWSER_PATH`.
+- A suíte completa do frontend manteve cinco falhas em `auth.store.test.ts`, arquivo não alterado nesta atividade. O mock de persistência do Zustand não implementa `storage.setItem`; os testes direcionados à Auditoria foram aprovados.
+
+---
+
+### 🟢 O que Funcionou
+
+- Build Maven concluído com 3 testes aprovados, sem falhas ou erros.
+- `reporting-service` reconstruído, iniciado e confirmado como `healthy`.
+- Endpoints `/summary`, `/suspicious`, `/logs` e `/export` responderam `200` através do Gateway com JWT administrativo.
+- Requisição sem JWT recebeu `401` e token válido com papel `DOCTOR` recebeu `403`.
+- Consultas retornaram 27 eventos reais no ambiente validado: 16 do `patient-clinical-service` e 11 do `iam-service`.
+- Type-check, build de produção e lint do frontend concluídos com sucesso.
+- Testes direcionados do frontend: 10 aprovados.
+- Teste Playwright E2E aprovado, confirmando uma única requisição inicial ao resumo e o funcionamento dos três painéis.
+- `git diff --check` concluído sem erros de whitespace.
+
+---
+
+### 📝 Resumo do Dia
+
+O módulo de Auditoria foi portado para o `reporting-service` Java e integrado às fontes reais de auditoria do IAM e do serviço clínico. A entrega eliminou o `404`, corrigiu o comportamento de repetição de requisições no frontend, adicionou respostas contextualizadas, exportação segura, validação JWT e autorização exclusiva para administradores. A solução foi validada em runtime através do Gateway e por testes unitários e E2E. Permanece como débito técnico independente a correção do mock de persistência em `auth.store.test.ts`.
+
+---
 

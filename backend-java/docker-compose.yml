@@ -251,6 +251,12 @@ services:
       IAM_DB_URL: postgresql://iam:${DB_IAM_PASSWORD:-iam_pass}@db-iam:5432/iam_db
       PATIENT_DB_URL: postgresql://clinical:${DB_CLINICAL_PASSWORD:-clinical_pass}@db-patient-clinical:5432/patient_clinical_db
       CLINICAL_DB_URL: postgresql://clinical:${DB_CLINICAL_PASSWORD:-clinical_pass}@db-patient-clinical:5432/patient_clinical_db
+      AUDIT_IAM_DB_URL: jdbc:postgresql://db-iam:5432/iam_db
+      AUDIT_IAM_DB_USER: iam
+      AUDIT_IAM_DB_PASSWORD: ${DB_IAM_PASSWORD:-iam_pass}
+      AUDIT_CLINICAL_DB_URL: jdbc:postgresql://db-patient-clinical:5432/patient_clinical_db
+      AUDIT_CLINICAL_DB_USER: clinical
+      AUDIT_CLINICAL_DB_PASSWORD: ${DB_CLINICAL_PASSWORD:-clinical_pass}
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://127.0.0.1:8000/healthz" ]
       interval: 15s
@@ -261,6 +267,10 @@ services:
       - "8005:8000"
     depends_on:
       db-reporting:
+        condition: service_healthy
+      db-iam:
+        condition: service_healthy
+      db-patient-clinical:
         condition: service_healthy
       redis:
         condition: service_healthy

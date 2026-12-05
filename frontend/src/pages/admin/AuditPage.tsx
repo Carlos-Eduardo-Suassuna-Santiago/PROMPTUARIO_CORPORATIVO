@@ -1,14 +1,23 @@
-import { useState, useEffect } from 'react'
-import { Shield, Search, Filter, AlertTriangle, Activity, Clock, UserCircle, Database, FileText } from 'lucide-react'
+import { useState } from 'react'
+import { Shield, Search, AlertTriangle, Clock, FileText } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { auditApi } from '@/api/services'
 import { PageHeader } from '@/components/layout/AppShell'
 import {
-  Card, CardHeader, CardBody, Button, Input, Select, Modal,
+  Card, CardHeader, CardBody, Button, Input, Select,
   Table, Th, Td, Badge, PageLoader, EmptyState, Pagination,
-  Alert, Spinner,
+  Alert,
 } from '@/components/ui'
 import { formatDateTime, getErrorMessage, cn } from '@/utils'
+import type { AuditLogEntry } from '@/types'
+
+function auditErrorMessage(error: unknown, subject: string): string {
+  const status = (error as { response?: { status?: number } })?.response?.status
+  if (status === 404) return `O endpoint de ${subject} não está disponível no servidor.`
+  if (status === 403) return 'Acesso restrito: somente administradores podem consultar a auditoria.'
+  if (status === 503) return 'Os dados de auditoria estão temporariamente indisponíveis. Tente novamente em instantes.'
+  return getErrorMessage(error)
+}
 
 const OPERATION_LABELS: Record<string, string> = {
   INSERT: 'Inserção',
@@ -78,14 +87,26 @@ function SummaryTab() {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['audit', 'summary'],
     queryFn: () => auditApi.summary(),
-    refetchInterval: 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => query.state.status === 'error' ? false : 60_000,
   })
 
   if (isLoading) return <PageLoader />
 
-  if (isError) return <Alert variant="error">{getErrorMessage(error)}</Alert>
+  if (isError) return <Alert variant="error">{auditErrorMessage(error, 'resumo da auditoria')}</Alert>
 
   if (!data) return <Alert variant="error">Erro ao carregar resumo.</Alert>
+
+  if (data.total === 0) {
+    return (
+      <EmptyState
+        icon={<Shield className="w-8 h-8 text-slate-400" />}
+        title="Nenhum evento de auditoria no período"
+        description="As operações auditáveis aparecerão aqui assim que forem registradas pelo sistema."
+      />
+    )
+  }
 
   const maxOp = Math.max(...Object.values(data.by_operation), 1)
   const maxSvc = Math.max(...Object.values(data.by_service), 1)
@@ -208,12 +229,14 @@ function SuspiciousTab() {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['audit', 'suspicious'],
     queryFn: () => auditApi.suspicious(),
-    refetchInterval: 30_000,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => query.state.status === 'error' ? false : 30_000,
   })
 
   if (isLoading) return <PageLoader />
 
-  if (isError) return <Alert variant="error">{getErrorMessage(error)}</Alert>
+  if (isError) return <Alert variant="error">{auditErrorMessage(error, 'atividades suspeitas')}</Alert>
 
   if (!data) return <Alert variant="error">Erro ao carregar atividades suspeitas.</Alert>
 
@@ -277,6 +300,7 @@ function LogsTab() {
   const [serviceFilter, setServiceFilter] = useState('')
   const [operationFilter, setOperationFilter] = useState('')
   const [tableFilter, setTableFilter] = useState('')
+  const [exportError, setExportError] = useState<string | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['audit', 'logs', { page, service: serviceFilter, operation: operationFilter, table: tableFilter }],
@@ -287,17 +311,20 @@ function LogsTab() {
       operation: operationFilter || undefined,
       table_name: tableFilter || undefined,
     }),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   })
 
   const handleExport = async () => {
     try {
+      setExportError(null)
       await auditApi.exportLogs({
         service: serviceFilter || undefined,
         operation: operationFilter || undefined,
         table_name: tableFilter || undefined,
       })
     } catch (err) {
-      console.error('Failed to export', err)
+      setExportError(auditErrorMessage(err, 'exportação dos logs'))
     }
   }
 
@@ -339,10 +366,12 @@ function LogsTab() {
         </Button>
       </div>
 
+      {exportError && <Alert variant="error">{exportError}</Alert>}
+
       {isLoading ? (
         <PageLoader />
       ) : isError ? (
-        <Alert variant="error">{getErrorMessage(error)}</Alert>
+        <Alert variant="error">{auditErrorMessage(error, 'logs detalhados')}</Alert>
       ) : !data?.items.length ? (
         <EmptyState
           icon={<Search className="w-8 h-8" />}
@@ -365,8 +394,8 @@ function LogsTab() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((log: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-800/20 transition-colors">
+                {data.items.map((log: AuditLogEntry) => (
+                  <tr key={log.id} className="hover:bg-slate-800/20 transition-colors">
                     <Td>
                       <div className="flex items-center gap-2">
                         <Clock className="w-3.5 h-3.5 text-slate-600" />

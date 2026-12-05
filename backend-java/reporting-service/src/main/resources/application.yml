@@ -27,3 +27,15 @@ management:
 app:
   service-name: ${SERVICE_NAME:reporting-service}
   worker-delay-ms: ${REPORTING_WORKER_DELAY_MS:0}
+  audit:
+    iam:
+      url: ${AUDIT_IAM_DB_URL:jdbc:postgresql://localhost:5432/iam_db}
+      username: ${AUDIT_IAM_DB_USER:iam}
+      password: ${AUDIT_IAM_DB_PASSWORD:iam_pass}
+    clinical:
+      url: ${AUDIT_CLINICAL_DB_URL:jdbc:postgresql://localhost:5432/patient_clinical_db}
+      username: ${AUDIT_CLINICAL_DB_USER:clinical}
+      password: ${AUDIT_CLINICAL_DB_PASSWORD:clinical_pass}
+  security:
+    jwt:
+      secret: ${JWT_SECRET_KEY:change-me-in-production-super-secret-key-min-32-chars}
