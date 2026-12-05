@@ -5,6 +5,7 @@ import br.edu.ifrn.promptuario.iam.dto.RefreshRequestDTO;
 import br.edu.ifrn.promptuario.iam.model.RefreshToken;
 import br.edu.ifrn.promptuario.iam.model.Role;
 import br.edu.ifrn.promptuario.iam.model.User;
+import br.edu.ifrn.promptuario.iam.model.UserSession;
 import br.edu.ifrn.promptuario.iam.repository.PasswordResetRepository;
 import br.edu.ifrn.promptuario.iam.repository.RefreshTokenRepository;
 import br.edu.ifrn.promptuario.iam.repository.UserRepository;
@@ -30,19 +31,25 @@ class AuthServiceTest {
     void rotatesValidRefreshTokenAndRevokesThePreviousRecord() throws Exception {
         User user = user();
         JwtTokenProvider tokenProvider = new JwtTokenProvider(jwtProperties());
-        String rawRefreshToken = tokenProvider.generateRefreshToken(user);
-        RefreshToken storedToken = new RefreshToken(user, sha256(rawRefreshToken), Instant.now().plusSeconds(300));
+        UserSession session = new UserSession(user, Instant.now().plusSeconds(300), "127.0.0.1", "test");
+        session.setId("11111111-1111-4111-8111-111111111111");
+        String rawRefreshToken = tokenProvider.generateRefreshToken(user, session.getId());
+        RefreshToken storedToken = new RefreshToken(user, session, sha256(rawRefreshToken), Instant.now().plusSeconds(300));
 
         RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
         when(refreshTokens.findByTokenHashAndRevokedFalse(storedToken.getTokenHash()))
                 .thenReturn(Optional.of(storedToken));
+        SessionService sessions = mock(SessionService.class);
+        when(sessions.requireActive(session.getId(), user.getId())).thenReturn(session);
         AuthService service = new AuthService(
                 mock(UserRepository.class),
                 refreshTokens,
                 mock(PasswordResetRepository.class),
                 tokenProvider,
                 mock(TokenBlacklistService.class),
-                new BCryptPasswordEncoder(4)
+                new BCryptPasswordEncoder(4),
+                null,
+                sessions
         );
 
         var response = service.refresh(new RefreshRequestDTO(rawRefreshToken));
@@ -50,6 +57,7 @@ class AuthServiceTest {
         assertThat(storedToken.isRevoked()).isTrue();
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.refreshToken()).isNotEqualTo(rawRefreshToken);
+        assertThat(response.sessionId()).isEqualTo(session.getId());
         verify(refreshTokens).save(any(RefreshToken.class));
     }
 

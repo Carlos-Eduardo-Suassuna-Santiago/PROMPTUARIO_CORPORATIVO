@@ -100,7 +100,7 @@ public class IamEventConsumer {
                 appointmentRepository.save(appointment);
             }
             auditLogRepository.save(AuditLog.create("patient-clinical-service", "patients", "USER_DEACTIVATED",
-                    patient.getId(), event.userId(), null,
+                    patient.getId(), null, event.userId(), null,
                     java.util.Map.of("reason", event.reason(), "cancelledAppointments", true)));
         });
     }

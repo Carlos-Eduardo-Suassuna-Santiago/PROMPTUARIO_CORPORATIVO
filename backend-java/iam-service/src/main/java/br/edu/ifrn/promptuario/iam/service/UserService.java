@@ -35,6 +35,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final IamEventPublisher eventPublisher;
     private final IamAuditService auditService;
+    private final SessionService sessionService;
 
     @Autowired
     public UserService(
@@ -42,19 +43,21 @@ public class UserService {
             RefreshTokenRepository refreshTokenRepository,
             PasswordEncoder passwordEncoder,
             IamEventPublisher eventPublisher,
-            IamAuditService auditService
+            IamAuditService auditService,
+            SessionService sessionService
     ) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.eventPublisher = eventPublisher;
         this.auditService = auditService;
+        this.sessionService = sessionService;
     }
 
     /** Backward-compatible constructor used by unit tests and simple embedders. */
     public UserService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository,
                        PasswordEncoder passwordEncoder, IamEventPublisher eventPublisher) {
-        this(userRepository, refreshTokenRepository, passwordEncoder, eventPublisher, null);
+        this(userRepository, refreshTokenRepository, passwordEncoder, eventPublisher, null, null);
     }
 
     @Transactional
@@ -84,6 +87,7 @@ public class UserService {
         user.setDeactivatedAt(deactivatedAt);
         user.setDeactivationReason(reason);
         refreshTokenRepository.revokeAllByUserId(userId);
+        if (sessionService != null) sessionService.revokeAll(userId, "USER_DEACTIVATED");
         eventPublisher.publishUserDeactivated(new UserDeactivatedEvent(userId, reason, adminId, deactivatedAt));
         recordAudit("users", "DEACTIVATE", user, null, java.util.Map.of("reason", reason));
     }

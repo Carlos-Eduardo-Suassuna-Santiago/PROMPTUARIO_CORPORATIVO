@@ -15,6 +15,7 @@ export function OAuthCallback() {
   useEffect(() => {
     const accessToken = searchParams.get('access_token')
     const refreshToken = searchParams.get('refresh_token')
+    const sessionId = searchParams.get('session_id')
     const errorParam = searchParams.get('error')
 
     if (errorParam) {
@@ -25,12 +26,13 @@ export function OAuthCallback() {
       return
     }
 
-    if (accessToken && refreshToken) {
+    if (accessToken && refreshToken && sessionId) {
       tokenStorage.set({
         access_token: accessToken,
         refresh_token: refreshToken,
         token_type: 'bearer',
         expires_in: 1800,
+        session_id: sessionId,
       })
       loadUser().then(() => {
         navigate('/dashboard', { replace: true })

@@ -1,6 +1,7 @@
 package br.edu.ifrn.promptuario.reporting.web;
 
 import br.edu.ifrn.promptuario.reporting.service.AuditUnavailableException;
+import br.edu.ifrn.promptuario.reporting.service.AuditSessionNotFoundException;
 import br.edu.ifrn.promptuario.reporting.service.ReportNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,6 +22,12 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public Map<String, String> auditUnavailable() {
         return Map.of("error", "Os dados de auditoria estão temporariamente indisponíveis.");
+    }
+
+    @ExceptionHandler(AuditSessionNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> sessionNotFound(AuditSessionNotFoundException exception) {
+        return Map.of("error", exception.getMessage());
     }
 
     @ExceptionHandler(ReportNotFoundException.class)

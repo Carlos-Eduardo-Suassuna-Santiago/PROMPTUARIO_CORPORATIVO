@@ -9,6 +9,8 @@ export interface TokenPayload {
   exp: number
   iat: number
   type: 'access' | 'refresh'
+  sid: string
+  jti: string
 }
 
 export interface AuthTokens {
@@ -16,6 +18,7 @@ export interface AuthTokens {
   refresh_token: string
   token_type: string
   expires_in: number
+  session_id: string
 }
 
 export interface LoginRequest {
@@ -350,6 +353,7 @@ export interface AuditLogEntry {
   table_name: string
   operation: string
   record_id: string | null
+  session_id: string | null
   user_id: string | null
   user_role: string | null
   user_email: string | null
@@ -364,6 +368,25 @@ export interface AuditLogPage {
   total: number
   page: number
   size: number
+}
+
+export interface AuditSessionDetails {
+  id: string
+  user_id: string
+  user_email: string
+  user_name: string
+  started_at: string
+  last_activity_at: string
+  ended_at: string | null
+  expires_at: string
+  status: 'ACTIVE' | 'ENDED' | 'EXPIRED' | 'REVOKED'
+  ip_address: string | null
+  user_agent: string | null
+  closure_reason: string | null
+  organization_id: string | null
+  operation_count: number
+  services: string[]
+  activities: AuditLogEntry[]
 }
 
 export interface AuditSummary {

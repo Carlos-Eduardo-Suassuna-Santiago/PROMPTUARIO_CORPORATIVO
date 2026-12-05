@@ -2,6 +2,7 @@ package br.edu.ifrn.promptuario.reporting.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.stereotype.Service;
@@ -23,13 +24,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
 
 @Service
 public class AuditQueryService {
     private static final int MAX_EXPORT_ROWS = 10_000;
     private static final String LOG_COLUMNS = """
             id, service_name, table_name, operation, record_id, user_id, user_role,
-            user_email, ip_address, request_id, correlation_id, timestamp
+            user_email, session_id, ip_address, request_id, correlation_id, timestamp
             """;
 
     private final Map<String, JdbcTemplate> sources;
@@ -175,11 +179,75 @@ public class AuditQueryService {
         }
         merged.sort(Comparator.comparing(AuditLogEntry::timestamp).reversed());
 
-        StringBuilder csv = new StringBuilder("\uFEFFData/Hora,Serviço,Operação,Tabela,ID Registro,Usuário,E-mail,Endereço IP,Correlação\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFFID Evento,Data/Hora,Serviço,Operação,Tabela,ID Registro,ID Sessão,ID Usuário,Identificação do Usuário,Endereço IP,Request ID,Correlation ID\r\n");
         merged.stream().limit(MAX_EXPORT_ROWS).forEach(log -> csv.append(csvRow(
-                log.timestamp(), log.serviceName(), log.operation(), log.tableName(), log.recordId(),
-                log.userId(), log.userEmail(), log.ipAddress(), log.correlationId())));
+                log.id(), log.timestamp(), log.serviceName(), log.operation(), log.tableName(), log.recordId(),
+                log.sessionId(), log.userId(), log.userEmail(), log.ipAddress(), log.requestId(), log.correlationId())));
         return csv.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public SessionDetails sessionDetails(String sessionId) {
+        validateUuid(sessionId, "session_id");
+        JdbcTemplate iam = sources.get("iam");
+        SessionInfo info;
+        try {
+            info = iam.queryForObject("""
+                            SELECT s.id, s.user_id, u.email, u.full_name, s.started_at,
+                                   s.last_activity_at, s.ended_at, s.expires_at, s.ip_address,
+                                   s.user_agent, s.status, s.closure_reason, s.organization_id
+                            FROM user_sessions s
+                            JOIN users u ON u.id = s.user_id
+                            WHERE s.id = ?
+                            """,
+                    (rs, rowNum) -> new SessionInfo(
+                            rs.getString("id"), rs.getString("user_id"), rs.getString("email"),
+                            rs.getString("full_name"), instant(rs, "started_at"),
+                            instant(rs, "last_activity_at"), instant(rs, "ended_at"),
+                            instant(rs, "expires_at"), rs.getString("ip_address"),
+                            rs.getString("user_agent"), rs.getString("status"),
+                            rs.getString("closure_reason"), rs.getString("organization_id")),
+                    sessionId);
+        } catch (EmptyResultDataAccessException exception) {
+            throw new AuditSessionNotFoundException();
+        } catch (DataAccessException exception) {
+            throw new AuditUnavailableException("iam", exception);
+        }
+
+        AuditPage activity = logs(new AuditFilter(
+                null, null, null, null, null, sessionId, null, null), 1, 200);
+        Set<String> services = new TreeSet<>();
+        Instant lastActivity = info.lastActivityAt();
+        for (AuditLogEntry entry : activity.items()) {
+            services.add(entry.serviceName());
+            if (entry.timestamp() != null && (lastActivity == null || entry.timestamp().isAfter(lastActivity))) {
+                lastActivity = entry.timestamp();
+            }
+        }
+        return new SessionDetails(
+                info.id(), info.userId(), info.userEmail(), info.userName(), info.startedAt(),
+                lastActivity, info.endedAt(), info.expiresAt(), info.status(), info.ipAddress(),
+                info.userAgent(), info.closureReason(), info.organizationId(), activity.total(),
+                List.copyOf(services), activity.items());
+    }
+
+    public void recordExport(AuditActor actor) {
+        if (actor == null || actor.userId() == null || actor.sessionId() == null) {
+            throw new IllegalArgumentException("Contexto autenticado da exportação está incompleto.");
+        }
+        try {
+            sources.get("iam").update("""
+                            INSERT INTO audit_logs (
+                                id, service_name, table_name, operation, record_id, session_id,
+                                user_id, user_role, user_email, ip_address, request_id,
+                                correlation_id, timestamp
+                            ) VALUES (?, 'reporting-service', 'audit_logs', 'AUDIT_EXPORT', NULL, ?,
+                                      ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                            """,
+                    UUID.randomUUID().toString(), actor.sessionId(), actor.userId(), actor.userRole(),
+                    actor.userEmail(), actor.ipAddress(), actor.requestId(), actor.correlationId());
+        } catch (DataAccessException exception) {
+            throw new AuditUnavailableException("iam", exception);
+        }
     }
 
     private List<Source> selectedSources(String requestedService) {
@@ -209,6 +277,8 @@ public class AuditQueryService {
         addEquals(where, args, "table_name", filter.tableName());
         addEquals(where, args, "operation", filter.operation());
         addEquals(where, args, "user_id", filter.userId());
+        addEquals(where, args, "record_id", filter.recordId());
+        addEquals(where, args, "session_id", filter.sessionId());
         LocalDate from = dateOrNull(filter.fromDate(), "from_date");
         LocalDate to = dateOrNull(filter.toDate(), "to_date");
         if (from != null && to != null) validatePeriod(from, to);
@@ -247,7 +317,7 @@ public class AuditQueryService {
         return new AuditLogEntry(
                 rs.getString("id"), rs.getString("service_name"), rs.getString("table_name"),
                 rs.getString("operation"), rs.getString("record_id"), rs.getString("user_id"),
-                rs.getString("user_role"), rs.getString("user_email"), rs.getString("ip_address"),
+                rs.getString("user_role"), rs.getString("user_email"), rs.getString("session_id"), rs.getString("ip_address"),
                 rs.getString("request_id"), rs.getString("correlation_id"), instant(rs, "timestamp"));
     }
 
@@ -283,20 +353,28 @@ public class AuditQueryService {
         return '"' + cell.replace("\"", "\"\"") + '"';
     }
 
+    private static void validateUuid(String value, String parameter) {
+        try { UUID.fromString(value); }
+        catch (RuntimeException exception) {
+            throw new IllegalArgumentException(parameter + " deve ser um UUID válido.");
+        }
+    }
+
     private record Source(String name, JdbcTemplate jdbc) { }
     private record SqlFilter(String where, List<Object> args) { }
     private record SummaryRow(String service, String operation, String table, long count) { }
 
     public record AuditFilter(String service, String tableName, String operation, String userId,
-                              String fromDate, String toDate) {
+                              String recordId, String sessionId, String fromDate, String toDate) {
         public AuditFilter withoutService() {
-            return new AuditFilter(null, tableName, operation, userId, fromDate, toDate);
+            return new AuditFilter(null, tableName, operation, userId, recordId, sessionId, fromDate, toDate);
         }
     }
 
     public record AuditLogEntry(String id, String serviceName, String tableName, String operation,
                                 String recordId, String userId, String userRole, String userEmail,
-                                String ipAddress, String requestId, String correlationId, Instant timestamp) { }
+                                String sessionId, String ipAddress, String requestId, String correlationId,
+                                Instant timestamp) { }
     public record AuditPage(List<AuditLogEntry> items, long total, int page, int size) { }
     public record AuditPeriod(LocalDate from, LocalDate to) { }
     public record AuditSummary(AuditPeriod period, long total, Map<String, Long> byOperation,
@@ -305,4 +383,15 @@ public class AuditQueryService {
                              String userEmail, long count, Instant periodHour) { }
     public record SuspiciousActivity(List<AuditAlert> alerts, int totalAlerts, int periodDays,
                                      Instant generatedAt) { }
+    private record SessionInfo(String id, String userId, String userEmail, String userName,
+                               Instant startedAt, Instant lastActivityAt, Instant endedAt,
+                               Instant expiresAt, String ipAddress, String userAgent, String status,
+                               String closureReason, String organizationId) { }
+    public record SessionDetails(String id, String userId, String userEmail, String userName,
+                                 Instant startedAt, Instant lastActivityAt, Instant endedAt,
+                                 Instant expiresAt, String status, String ipAddress, String userAgent,
+                                 String closureReason, String organizationId, long operationCount,
+                                 List<String> services, List<AuditLogEntry> activities) { }
+    public record AuditActor(String userId, String userRole, String userEmail, String sessionId,
+                             String ipAddress, String requestId, String correlationId) { }
 }

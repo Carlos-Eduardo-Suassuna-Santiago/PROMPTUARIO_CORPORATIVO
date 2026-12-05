@@ -12,6 +12,7 @@ import br.edu.ifrn.promptuario.iam.exception.ResourceNotFoundException;
 import br.edu.ifrn.promptuario.iam.model.PasswordResetToken;
 import br.edu.ifrn.promptuario.iam.model.RefreshToken;
 import br.edu.ifrn.promptuario.iam.model.User;
+import br.edu.ifrn.promptuario.iam.model.UserSession;
 import br.edu.ifrn.promptuario.iam.repository.PasswordResetRepository;
 import br.edu.ifrn.promptuario.iam.repository.RefreshTokenRepository;
 import br.edu.ifrn.promptuario.iam.repository.UserRepository;
@@ -44,6 +45,7 @@ public class AuthService {
     private final TokenBlacklistService tokenBlacklistService;
     private final PasswordEncoder passwordEncoder;
     private final IamAuditService auditService;
+    private final SessionService sessionService;
     private final GoogleAuthenticator googleAuthenticator = new GoogleAuthenticator();
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -55,7 +57,8 @@ public class AuthService {
             JwtTokenProvider jwtTokenProvider,
             TokenBlacklistService tokenBlacklistService,
             PasswordEncoder passwordEncoder,
-            IamAuditService auditService
+            IamAuditService auditService,
+            SessionService sessionService
     ) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -64,6 +67,7 @@ public class AuthService {
         this.tokenBlacklistService = tokenBlacklistService;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.sessionService = sessionService;
     }
 
     /** Backward-compatible constructor used by unit tests and simple embedders. */
@@ -71,22 +75,29 @@ public class AuthService {
                        PasswordResetRepository passwordResetRepository, JwtTokenProvider jwtTokenProvider,
                        TokenBlacklistService tokenBlacklistService, PasswordEncoder passwordEncoder) {
         this(userRepository, refreshTokenRepository, passwordResetRepository, jwtTokenProvider,
-                tokenBlacklistService, passwordEncoder, null);
+                tokenBlacklistService, passwordEncoder, null, null);
     }
 
     @Transactional
     public TokenResponseDTO login(LoginRequestDTO dto) {
-        User user = userRepository.findByEmailIgnoreCase(dto.email().trim())
-                .orElseThrow(() -> new BadCredentialsException(INVALID_CREDENTIALS));
+        try {
+            User user = userRepository.findByEmailIgnoreCase(dto.email().trim())
+                    .orElseThrow(() -> new BadCredentialsException(INVALID_CREDENTIALS));
 
-        if (!passwordEncoder.matches(dto.password(), user.getHashedPassword())) {
-            throw new BadCredentialsException(INVALID_CREDENTIALS);
+            if (!passwordEncoder.matches(dto.password(), user.getHashedPassword())) {
+                throw new BadCredentialsException(INVALID_CREDENTIALS);
+            }
+            ensureUserIsActive(user);
+            validateTwoFactorCode(user, dto.totpCode());
+            UserSession session = requireSessionService().create(user);
+            TokenResponseDTO tokens = issueTokenPair(user, session);
+            if (auditService != null) auditService.recordSessionEvent("AUTH_LOGIN", session, user,
+                    java.util.Map.of("success", true));
+            return tokens;
+        } catch (RuntimeException exception) {
+            if (auditService != null) auditService.recordAuthenticationFailure(dto.email());
+            throw exception;
         }
-        ensureUserIsActive(user);
-        validateTwoFactorCode(user, dto.totpCode());
-        TokenResponseDTO tokens = issueTokenPair(user);
-        if (auditService != null) auditService.record("users", "AUTH_LOGIN", user, null, java.util.Map.of("success", true));
-        return tokens;
     }
 
     @Transactional
@@ -104,17 +115,41 @@ public class AuthService {
         currentToken.setRevoked(true);
         User user = currentToken.getUser();
         ensureUserIsActive(user);
-        return issueTokenPair(user);
+        String sessionId = jwtTokenProvider.extractSessionId(rawRefreshToken);
+        UserSession session = requireSessionService().requireActive(sessionId, user.getId());
+        if (currentToken.getSession() == null || !sessionId.equals(currentToken.getSession().getId())) {
+            throw new BadCredentialsException("Refresh token não pertence à sessão informada");
+        }
+        TokenResponseDTO tokens = issueTokenPair(user, session);
+        if (auditService != null) auditService.recordSessionEvent("AUTH_REFRESH", session, user,
+                java.util.Map.of("success", true));
+        return tokens;
     }
 
     @Transactional
     public void logout(String refreshToken, String rawAccessToken) {
+        String sessionId = null;
+        String userId = null;
         if (rawAccessToken != null && !rawAccessToken.isBlank() && jwtTokenProvider.validateToken(rawAccessToken)) {
             tokenBlacklistService.blacklistToken(rawAccessToken);
+            sessionId = jwtTokenProvider.extractSessionId(rawAccessToken);
+            userId = jwtTokenProvider.extractUserId(rawAccessToken);
         }
         if (refreshToken != null && !refreshToken.isBlank()) {
-            refreshTokenRepository.findByTokenHashAndRevokedFalse(hashToken(refreshToken))
-                    .ifPresent(token -> token.setRevoked(true));
+            RefreshToken stored = refreshTokenRepository.findByTokenHashAndRevokedFalse(hashToken(refreshToken))
+                    .orElse(null);
+            if (stored != null) {
+                stored.setRevoked(true);
+                if (sessionId == null && jwtTokenProvider.validateToken(refreshToken)) {
+                    sessionId = jwtTokenProvider.extractSessionId(refreshToken);
+                    userId = stored.getUser().getId();
+                }
+            }
+        }
+        if (sessionId != null && userId != null) {
+            UserSession session = requireSessionService().end(sessionId, userId, "LOGOUT");
+            if (auditService != null) auditService.recordSessionEvent("AUTH_LOGOUT", session, session.getUser(),
+                    java.util.Map.of("success", true));
         }
     }
 
@@ -127,6 +162,7 @@ public class AuthService {
 
         user.setHashedPassword(passwordEncoder.encode(dto.newPassword()));
         refreshTokenRepository.revokeAllByUserId(userId);
+        if (sessionService != null) sessionService.revokeAll(userId, "PASSWORD_CHANGED");
         if (auditService != null) auditService.record("users", "PASSWORD_CHANGE", user, null, java.util.Map.of("success", true));
     }
 
@@ -155,6 +191,7 @@ public class AuthService {
         user.setHashedPassword(passwordEncoder.encode(dto.newPassword()));
         resetToken.setUsed(true);
         refreshTokenRepository.revokeAllByUserId(user.getId());
+        if (sessionService != null) sessionService.revokeAll(user.getId(), "PASSWORD_RESET");
         if (auditService != null) auditService.record("users", "PASSWORD_RESET", user, null, java.util.Map.of("success", true));
     }
 
@@ -162,10 +199,15 @@ public class AuthService {
      * Emite um novo par de tokens para um usuário já autenticado por um provedor confiável.
      */
     public TokenResponseDTO issueTokenPair(User user) {
-        String accessToken = jwtTokenProvider.generateAccessToken(user);
-        String refreshToken = jwtTokenProvider.generateRefreshToken(user);
+        return issueTokenPair(user, requireSessionService().create(user));
+    }
+
+    private TokenResponseDTO issueTokenPair(User user, UserSession session) {
+        String accessToken = jwtTokenProvider.generateAccessToken(user, session.getId());
+        String refreshToken = jwtTokenProvider.generateRefreshToken(user, session.getId());
         refreshTokenRepository.save(new RefreshToken(
                 user,
+                session,
                 hashToken(refreshToken),
                 jwtTokenProvider.extractExpiration(refreshToken)
         ));
@@ -174,8 +216,14 @@ public class AuthService {
                 accessToken,
                 refreshToken,
                 jwtTokenProvider.extractExpiration(accessToken).getEpochSecond() - Instant.now().getEpochSecond(),
+                session.getId(),
                 UserResponseDTO.fromEntity(user)
         );
+    }
+
+    private SessionService requireSessionService() {
+        if (sessionService == null) throw new IllegalStateException("Gerenciamento de sessões indisponível");
+        return sessionService;
     }
 
     private User getUser(String userId) {

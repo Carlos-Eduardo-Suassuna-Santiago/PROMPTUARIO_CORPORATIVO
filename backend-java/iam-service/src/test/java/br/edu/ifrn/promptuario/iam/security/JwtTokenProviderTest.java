@@ -16,7 +16,7 @@ class JwtTokenProviderTest {
     void generatesAccessTokenCompatibleWithSharedClaims() throws Exception {
         User user = user();
 
-        String token = tokenProvider.generateAccessToken(user);
+        String token = tokenProvider.generateAccessToken(user, "session-123");
         SignedJWT parsed = SignedJWT.parse(token);
 
         assertThat(parsed.getHeader().getAlgorithm().getName()).isEqualTo("HS256");
@@ -24,6 +24,8 @@ class JwtTokenProviderTest {
         assertThat(parsed.getJWTClaimsSet().getStringClaim("role")).isEqualTo("DOCTOR");
         assertThat(parsed.getJWTClaimsSet().getStringClaim("email")).isEqualTo("doctor@promptuario.health");
         assertThat(parsed.getJWTClaimsSet().getStringClaim("type")).isEqualTo("access");
+        assertThat(parsed.getJWTClaimsSet().getStringClaim("sid")).isEqualTo("session-123");
+        assertThat(parsed.getJWTClaimsSet().getJWTID()).isNotBlank();
         assertThat(parsed.getJWTClaimsSet().getIssueTime()).isNotNull();
         assertThat(parsed.getJWTClaimsSet().getExpirationTime()).isNotNull();
         assertThat(tokenProvider.validateToken(token)).isTrue();
@@ -34,10 +36,11 @@ class JwtTokenProviderTest {
 
     @Test
     void generatesRefreshTokenWithUniqueJtiAndRejectsAlteredSignatures() throws Exception {
-        String firstToken = tokenProvider.generateRefreshToken(user());
-        String secondToken = tokenProvider.generateRefreshToken(user());
+        String firstToken = tokenProvider.generateRefreshToken(user(), "session-123");
+        String secondToken = tokenProvider.generateRefreshToken(user(), "session-123");
 
         assertThat(SignedJWT.parse(firstToken).getJWTClaimsSet().getStringClaim("type")).isEqualTo("refresh");
+        assertThat(SignedJWT.parse(firstToken).getJWTClaimsSet().getStringClaim("sid")).isEqualTo("session-123");
         assertThat(SignedJWT.parse(firstToken).getJWTClaimsSet().getJWTID()).isNotBlank()
                 .isNotEqualTo(SignedJWT.parse(secondToken).getJWTClaimsSet().getJWTID());
         assertThat(tokenProvider.isAccessToken(firstToken)).isFalse();

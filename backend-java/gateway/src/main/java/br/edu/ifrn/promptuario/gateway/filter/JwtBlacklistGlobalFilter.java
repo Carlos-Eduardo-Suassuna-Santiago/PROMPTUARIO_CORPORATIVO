@@ -20,6 +20,7 @@ public class JwtBlacklistGlobalFilter implements GlobalFilter, Ordered {
 
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String BLACKLIST_PREFIX = "blacklist:";
+    private static final String ACTIVE_SESSION_PREFIX = "session:active:";
     private static final String REVOKED_TOKEN_BODY = "{\"detail\":\"Token revogado\"}";
 
     private final ReactiveStringRedisTemplate redisTemplate;
@@ -52,10 +53,23 @@ public class JwtBlacklistGlobalFilter implements GlobalFilter, Ordered {
                     }
                     return exchange.getPrincipal()
                             .ofType(JwtAuthenticationToken.class)
-                            .map(authentication -> withIdentityHeaders(exchange, authentication.getTokenAttributes()))
-                            .defaultIfEmpty(exchange)
-                            .flatMap(chain::filter);
+                            .map(JwtAuthenticationToken::getTokenAttributes)
+                            .defaultIfEmpty(Map.of())
+                            .flatMap(claims -> validateSessionAndForward(exchange, chain, claims));
                 });
+    }
+
+    private Mono<Void> validateSessionAndForward(ServerWebExchange exchange, GatewayFilterChain chain,
+                                                 Map<String, Object> claims) {
+        String sessionId = claim(claims, "sid");
+        String userId = claim(claims, "sub");
+        if (sessionId.isBlank() || userId.isBlank()) return rejectInvalidSession(exchange);
+        return redisTemplate.opsForValue().get(ACTIVE_SESSION_PREFIX + sessionId)
+                .map(userId::equals)
+                .defaultIfEmpty(false)
+                .flatMap(active -> active
+                        ? chain.filter(withIdentityHeaders(exchange, claims))
+                        : rejectInvalidSession(exchange));
     }
 
     private ServerWebExchange withIdentityHeaders(ServerWebExchange exchange, Map<String, Object> claims) {
@@ -64,10 +78,20 @@ public class JwtBlacklistGlobalFilter implements GlobalFilter, Ordered {
                     headers.set("X-User-Id", claim(claims, "sub"));
                     headers.set("X-User-Role", claim(claims, "role"));
                     headers.set("X-User-Email", claim(claims, "email"));
+                    headers.set("X-Session-Id", claim(claims, "sid"));
                     headers.set("X-Gateway", "promptuario-gateway/1.0");
                 })
                 .build();
         return exchange.mutate().request(request).build();
+    }
+
+    private Mono<Void> rejectInvalidSession(ServerWebExchange exchange) {
+        var response = exchange.getResponse();
+        response.setStatusCode(HttpStatus.UNAUTHORIZED);
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        byte[] body = "{\"detail\":\"Sessão inválida, expirada ou encerrada\"}"
+                .getBytes(StandardCharsets.UTF_8);
+        return response.writeWith(Mono.just(response.bufferFactory().wrap(body)));
     }
 
     private String claim(Map<String, Object> claims, String name) {

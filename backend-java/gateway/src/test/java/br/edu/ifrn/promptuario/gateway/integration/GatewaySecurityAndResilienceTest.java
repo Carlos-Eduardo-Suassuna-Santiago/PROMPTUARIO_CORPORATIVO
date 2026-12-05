@@ -3,8 +3,10 @@ package br.edu.ifrn.promptuario.gateway.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
@@ -49,16 +51,21 @@ class GatewaySecurityAndResilienceTest extends GatewayIntegrationTestSupport {
     @Test
     void anonymousRequestsOverLimitReturn429AndRetryAfter() {
         String clientIp = "198.51.100." + (10 + Math.floorMod(UUID.randomUUID().hashCode(), 200));
-        int rateLimited = 0;
+        // Sequential requests run below the 30-token/second replenish rate. A
+        // concurrent burst exercises the actual exhaustion scenario.
+        List<EntityExchangeResult<byte[]>> results = IntStream.range(0, 120)
+                .parallel()
+                .mapToObj(requestNumber -> webTestClient.post()
+                        .uri("/api/v1/auth/login")
+                        .header("X-Forwarded-For", clientIp)
+                        .bodyValue("{}")
+                        .exchange()
+                        .expectBody()
+                        .returnResult())
+                .toList();
 
-        for (int requestNumber = 0; requestNumber < 35; requestNumber++) {
-            EntityExchangeResult<byte[]> result = webTestClient.post()
-                    .uri("/api/v1/auth/login")
-                    .header("X-Forwarded-For", clientIp)
-                    .bodyValue("{}")
-                    .exchange()
-                    .expectBody()
-                    .returnResult();
+        int rateLimited = 0;
+        for (EntityExchangeResult<byte[]> result : results) {
 
             if (result.getStatus().value() == HttpStatus.TOO_MANY_REQUESTS.value()) {
                 rateLimited++;

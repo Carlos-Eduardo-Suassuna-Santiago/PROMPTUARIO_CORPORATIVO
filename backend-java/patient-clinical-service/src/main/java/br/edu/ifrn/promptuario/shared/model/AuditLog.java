@@ -27,7 +27,9 @@ import java.util.UUID;
         @Index(name = "ix_audit_logs_service_timestamp", columnList = "service_name, timestamp"),
         @Index(name = "ix_audit_logs_user_id", columnList = "user_id"),
         @Index(name = "ix_audit_logs_operation", columnList = "operation"),
-        @Index(name = "ix_audit_logs_correlation_id", columnList = "correlation_id")
+        @Index(name = "ix_audit_logs_correlation_id", columnList = "correlation_id"),
+        @Index(name = "ix_audit_logs_session_timestamp", columnList = "session_id, timestamp"),
+        @Index(name = "ix_audit_logs_record_id", columnList = "record_id")
 })
 public class AuditLog {
 
@@ -53,6 +55,10 @@ public class AuditLog {
     @Size(max = 36)
     @Column(name = "record_id", length = 36)
     private String recordId;
+
+    @Size(max = 36)
+    @Column(name = "session_id", length = 36)
+    private String sessionId;
 
     @Size(max = 36)
     @Column(name = "user_id", length = 36)
@@ -94,12 +100,14 @@ public class AuditLog {
     }
 
     public static AuditLog create(String serviceName, String tableName, String operation, String recordId,
-                                  String userId, Map<String, Object> oldValues, Map<String, Object> newValues) {
+                                  String sessionId, String userId, Map<String, Object> oldValues,
+                                  Map<String, Object> newValues) {
         AuditLog log = new AuditLog();
         log.serviceName = serviceName;
         log.tableName = tableName;
         log.operation = operation;
         log.recordId = recordId;
+        log.sessionId = sessionId;
         log.userId = userId;
         log.oldValues = oldValues;
         log.newValues = newValues;

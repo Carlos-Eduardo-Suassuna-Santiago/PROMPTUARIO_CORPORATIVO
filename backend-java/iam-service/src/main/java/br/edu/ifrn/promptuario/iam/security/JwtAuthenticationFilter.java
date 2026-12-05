@@ -1,6 +1,7 @@
 package br.edu.ifrn.promptuario.iam.security;
 
 import br.edu.ifrn.promptuario.iam.service.TokenBlacklistService;
+import br.edu.ifrn.promptuario.iam.service.SessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,15 +22,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
     private final SecurityErrorResponder errorResponder;
+    private final SessionService sessionService;
 
     public JwtAuthenticationFilter(
             JwtTokenProvider jwtTokenProvider,
             TokenBlacklistService tokenBlacklistService,
-            SecurityErrorResponder errorResponder
+            SecurityErrorResponder errorResponder,
+            SessionService sessionService
     ) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.tokenBlacklistService = tokenBlacklistService;
         this.errorResponder = errorResponder;
+        this.sessionService = sessionService;
+    }
+
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider,
+                                   TokenBlacklistService tokenBlacklistService,
+                                   SecurityErrorResponder errorResponder) {
+        this(jwtTokenProvider, tokenBlacklistService, errorResponder, null);
     }
 
     @Override
@@ -56,10 +66,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (SecurityContextHolder.getContext().getAuthentication() == null) {
                 String userId = jwtTokenProvider.extractUserId(token);
                 String role = jwtTokenProvider.extractRole(token);
+                String sessionId = jwtTokenProvider.extractSessionId(token);
                 if (role == null || role.isBlank()) {
                     errorResponder.write(request, response, HttpStatus.UNAUTHORIZED, "JWT sem papel de acesso");
                     return;
                 }
+                if (sessionId == null || sessionId.isBlank()) {
+                    errorResponder.write(request, response, HttpStatus.UNAUTHORIZED, "JWT sem sessão autenticada");
+                    return;
+                }
+                if (sessionService != null) sessionService.requireActive(sessionId, userId);
+                request.setAttribute(SessionService.REQUEST_ATTRIBUTE, sessionId);
 
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         userId,

@@ -5,6 +5,7 @@ import br.edu.ifrn.promptuario.modules.clinical.model.Prescription;
 import br.edu.ifrn.promptuario.modules.clinical.repository.PrescriptionRepository;
 import br.edu.ifrn.promptuario.shared.event.MedicalRecordCreatedEvent;
 import br.edu.ifrn.promptuario.shared.messaging.EventPublisher;
+import br.edu.ifrn.promptuario.shared.repository.AuditLogRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
@@ -33,6 +34,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -82,6 +84,8 @@ class PatientClinicalIntegrationTest {
     private static final String PRESCRIPTIONS_BUCKET = "prescriptions";
     private static final String DOCTOR_ID = UUID.randomUUID().toString();
     private static final String ADMIN_ID = UUID.randomUUID().toString();
+    private static final String ADMIN_SESSION_ID = UUID.randomUUID().toString();
+    private static final String DOCTOR_SESSION_ID = UUID.randomUUID().toString();
     private static final String CPF = "12345678901";
     private static final Instant APPOINTMENT_TIME = Instant.now().plus(7, ChronoUnit.DAYS)
             .truncatedTo(ChronoUnit.SECONDS);
@@ -138,6 +142,9 @@ class PatientClinicalIntegrationTest {
 
     @Autowired
     PrescriptionRepository prescriptionRepository;
+
+    @Autowired
+    AuditLogRepository auditLogRepository;
 
     @Autowired
     S3Client s3Client;
@@ -202,6 +209,7 @@ class PatientClinicalIntegrationTest {
 
     @BeforeEach
     void declareCaptureQueues() throws Exception {
+        http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
         awaitCondition("consumidor do worker PDF ficar pronto", Duration.ofSeconds(120),
                 () -> rabbitConsumerCount(PdfWorkerConfig.PDF_QUEUE) > 0);
         declareCaptureQueue(RECORD_CANONICAL_QUEUE, DOMAIN_EVENTS_EXCHANGE, "medical_record.created");
@@ -251,6 +259,15 @@ class PatientClinicalIntegrationTest {
                 "treatment_plan", "Analgesia e acompanhamento"), token(DOCTOR_ID, "DOCTOR"));
         assertCreated(record);
         recordId = record.getBody().path("id").asText();
+
+        ResponseEntity<JsonNode> updatedRecord = patch("/api/v1/records/" + recordId, Map.of(
+                "observations", "Evolução clínica estável"), token(DOCTOR_ID, "DOCTOR"));
+        assertThat(updatedRecord.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertAudit("patients", "INSERT", patientId, ADMIN_SESSION_ID);
+        assertAudit("appointments", "INSERT", appointmentId, DOCTOR_SESSION_ID);
+        assertAudit("medical_records", "INSERT", recordId, DOCTOR_SESSION_ID);
+        assertAudit("medical_records", "UPDATE", recordId, DOCTOR_SESSION_ID);
 
         Message canonicalRecord = receiveRequired(RECORD_CANONICAL_QUEUE, Duration.ofSeconds(15));
         /* Legacy dual-publication assertions removed after canonical cutover.
@@ -419,6 +436,22 @@ class PatientClinicalIntegrationTest {
         return http.exchange(path, HttpMethod.POST, new HttpEntity<>(body, headers), JsonNode.class);
     }
 
+    private ResponseEntity<JsonNode> patch(String path, Object body, String bearerToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(bearerToken);
+        return http.exchange(path, HttpMethod.PATCH, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private void assertAudit(String tableName, String operation, String affectedRecordId, String sessionId) {
+        assertThat(auditLogRepository.findAll()).anySatisfy(log -> {
+            assertThat(log.getTableName()).isEqualTo(tableName);
+            assertThat(log.getOperation()).isEqualTo(operation);
+            assertThat(log.getRecordId()).isEqualTo(affectedRecordId);
+            assertThat(log.getSessionId()).isEqualTo(sessionId);
+        });
+    }
+
     private void assertCreated(ResponseEntity<JsonNode> response) {
         assertThat(response.getStatusCode())
                 .withFailMessage("Esperado HTTP 201, recebido %s com corpo %s", response.getStatusCode(), response.getBody())
@@ -545,6 +578,7 @@ class PatientClinicalIntegrationTest {
             String payload = base64Url(objectMapper.writeValueAsBytes(Map.of(
                     "sub", subject,
                     "role", role,
+                    "sid", "ADMIN".equals(role) ? ADMIN_SESSION_ID : DOCTOR_SESSION_ID,
                     "iat", now.getEpochSecond(),
                     "exp", now.plus(1, ChronoUnit.HOURS).getEpochSecond())));
             String unsigned = header + "." + payload;
