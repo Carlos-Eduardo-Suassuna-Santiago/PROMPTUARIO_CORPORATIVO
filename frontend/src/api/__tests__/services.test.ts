@@ -55,5 +55,15 @@ describe('API service contracts', () => {
     expect(api.post).toHaveBeenCalledWith('/ai/analyze', expect.anything())
     await auditApi.logs({ service: 'IAM', operation: 'LOGIN' })
     expect(api.get).toHaveBeenCalledWith('/audit/logs', { params: { service: 'IAM', operation: 'LOGIN' } })
+
+    api.get.mockResolvedValueOnce({ data: { total: 0, by_operation: {}, by_service: {}, by_table: {} } })
+    await auditApi.summary({ from_date: '2026-12-01', to_date: '2026-12-05' })
+    expect(api.get).toHaveBeenCalledWith('/audit/summary', {
+      params: { from_date: '2026-12-01', to_date: '2026-12-05' },
+    })
+
+    api.get.mockResolvedValueOnce({ data: { alerts: [], total_alerts: 0 } })
+    await auditApi.suspicious()
+    expect(api.get).toHaveBeenCalledWith('/audit/suspicious')
   })
 })

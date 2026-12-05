@@ -7,6 +7,7 @@ import type {
   MedicalRecord, MedicalRecordCreate, Prescription, ExamRequest, MedicalCertificate,
   AnalysisJob, AnalysisType,
   ReportJob, ReportType, OutputFormat, DashboardSummary,
+  AuditLogPage, AuditSummary, SuspiciousAuditActivity,
 } from '@/types'
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
@@ -257,7 +258,7 @@ export const auditApi = {
     service?: string; table_name?: string; operation?: string;
     user_id?: string; from_date?: string; to_date?: string;
     page?: number; size?: number;
-  }) => api.get<{ items: Record<string, unknown>[]; total: number; page: number; size: number }>(
+  }) => api.get<AuditLogPage>(
     '/audit/logs', { params }
   ).then(r => r.data),
 
@@ -272,23 +273,12 @@ export const auditApi = {
     document.body.appendChild(link)
     link.click()
     link.remove()
+    window.URL.revokeObjectURL(url)
   },
 
   summary: (params?: { from_date?: string; to_date?: string }) =>
-    api.get<{
-      period: { from: string; to: string };
-      total: number;
-      by_operation: Record<string, number>;
-      by_service: Record<string, number>;
-      by_table: Record<string, number>;
-    }>('/audit/summary', { params }).then(r => r.data),
+    api.get<AuditSummary>('/audit/summary', { params }).then(r => r.data),
 
   suspicious: () =>
-    api.get<{
-      alerts: Array<{
-        type: string; severity: string; service: string;
-        user_id?: string; user_email?: string; count: number; period_hour?: string;
-      }>;
-      total_alerts: number; period_days: number; generated_at: string;
-    }>('/audit/suspicious').then(r => r.data),
+    api.get<SuspiciousAuditActivity>('/audit/suspicious').then(r => r.data),
 }

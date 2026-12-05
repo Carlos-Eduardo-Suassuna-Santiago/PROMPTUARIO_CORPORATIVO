@@ -65,9 +65,10 @@ const ProfilePage = lazy(() =>
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (failureCount, error: any) => {
-        // Don't retry on auth errors
-        if (error?.response?.status === 401 || error?.response?.status === 403) return false
+      retry: (failureCount, error: unknown) => {
+        const status = (error as { response?: { status?: number } })?.response?.status
+        // Client errors are permanent for the current request and must not be retried.
+        if (status && status >= 400 && status < 500) return false
         return failureCount < 2
       },
     },
@@ -163,7 +164,7 @@ function AppRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AppBootstrap />
         <ErrorBoundary>
           <AppRoutes />

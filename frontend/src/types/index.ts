@@ -342,6 +342,55 @@ export interface DashboardSummary {
   as_of: string
 }
 
+// ─── Audit ──────────────────────────────────────────────────────────────────
+
+export interface AuditLogEntry {
+  id: string
+  service_name: string
+  table_name: string
+  operation: string
+  record_id: string | null
+  user_id: string | null
+  user_role: string | null
+  user_email: string | null
+  ip_address: string | null
+  request_id: string | null
+  correlation_id: string | null
+  timestamp: string
+}
+
+export interface AuditLogPage {
+  items: AuditLogEntry[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface AuditSummary {
+  period: { from: string; to: string }
+  total: number
+  by_operation: Record<string, number>
+  by_service: Record<string, number>
+  by_table: Record<string, number>
+}
+
+export interface AuditAlert {
+  type: string
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+  service: string
+  user_id: string | null
+  user_email: string | null
+  count: number
+  period_hour: string | null
+}
+
+export interface SuspiciousAuditActivity {
+  alerts: AuditAlert[]
+  total_alerts: number
+  period_days: number
+  generated_at: string
+}
+
 // ─── API Errors ─────────────────────────────────────────────────────────────
 
 export interface ApiError {
