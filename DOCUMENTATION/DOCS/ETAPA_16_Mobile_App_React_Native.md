@@ -13,7 +13,7 @@ Este documento detalha o passo a passo para a criação e integração do App Mo
 | **React Native (com Expo)** | Permite construir para iOS e Android com o mesmo código. O Expo facilita o setup, build e deploy nas lojas. |
 | **TypeScript** | Mantém a tipagem rigorosa já utilizada no Web e Backend. |
 | **Zustand** | Gerenciamento de estado leve para autenticação e sessão do usuário no app. |
-| **TanStack Query (React Query)** | Cache e sincronização de dados com as APIs FastAPI. |
+| **TanStack Query (React Query)** | Cache e sincronização de dados com a API do Gateway Spring Cloud. |
 | **NativeWind (Tailwind CSS)** | Permite usar as mesmas classes Tailwind do web no mobile, facilitando a consistência visual. |
 | **Axios** | Para requisições HTTP aos microsserviços via API Gateway. |
 | **React Navigation** | Roteamento e navegação fluida por telas e abas nativas. |
@@ -158,3 +158,4 @@ eas build:configure
 
 **Passo 7.4 (Pipeline de Deploy):**
 No GitHub Actions, crie um workflow para que a cada merge na branch `main`, o Github Actions acione o EAS Build e envie automaticamente a atualização via "Over The Air" (OTA Updates) ou publique diretamente nas lojas (EAS Submit).
+> **Status atual (05/12/2026):** este documento permanece como planejamento futuro. Não existe projeto React Native/mobile neste workspace; a aplicação implementada atualmente é o frontend web em `frontend/`.

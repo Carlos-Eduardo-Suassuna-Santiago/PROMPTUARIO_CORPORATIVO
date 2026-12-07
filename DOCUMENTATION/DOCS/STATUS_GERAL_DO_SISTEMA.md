@@ -1,8 +1,10 @@
 # STATUS GERAL DO SISTEMA PROMPTUARIO
 
-**Data:** 20 de julho de 2026  
-**Versão:** 1.2.0  
-**Status Geral:** 🟢 **95% IMPLEMENTADO** (Core completo, CI/CD operacional, Frontend em produção)
+> **Referência vigente:** este status deve ser lido contra `backend-java/docker-compose.yml`, os módulos em `backend-java/` e `.github/workflows/`. A stack atual é híbrida: Gateway, IAM, Patient-Clinical, Reporting e Backup em Spring Boot/Java 21; AI em Python/FastAPI; Patient e Clinical unificados em `patient-clinical-service` (`8002`). Clinical `8003`, Celery, Loki e Alertmanager não são componentes ativos do Compose atual.
+
+**Data da revisão:** 05 de dezembro de 2026
+**Versão:** 2.0.0
+**Status Geral:** 🟢 **Operacional**, com arquitetura Java/Python híbrida
 
 ---
 
@@ -10,17 +12,17 @@
 
 | Métrica | Status | Detalhes |
 |---------|--------|----------|
-| **Serviços Implementados** | ✅ 6/6 | IAM, Patient, Clinical, AI, Reporting, Gateway |
+| **Serviços Implementados** | ✅ | Gateway, IAM, Patient-Clinical, AI, Reporting e Backup |
 | **Endpoints Implementados** | ✅ 45+ | Core funcional em todos os serviços |
 | **Modelos de Dados** | ✅ 95% | Schemas definidos e persistidos |
 | **Integração de Eventos** | ✅ 90% | RabbitMQ, publicadores, consumidores, DLX |
 | **Autenticação/Autorização** | ✅ 100% | JWT, RBAC, refresh tokens, OAuth2 Google, 2FA |
-| **Observabilidade** | ✅ 100% (V2 UNIFICADA) | Prometheus, Grafana, Jaeger, OTEL Collector, Loki, Alertmanager — migração concluída |
-| **CI/CD Pipeline** | ✅ 100% | GitHub Actions: lint, testes, build Docker, deploy |
+| **Observabilidade** | ✅ | Prometheus, Grafana, Jaeger e OTEL Collector |
+| **CI/CD Pipeline** | ✅ | GitHub Actions para backend-java, build Docker e deploy |
 | **Frontend** | ✅ 95% | React 18 + TypeScript + Tailwind, 15+ páginas |
 | **Testes Unitários** | 🟡 50% | Smoke tests OK + unit tests em progresso |
 | **Documentação Técnica** | ✅ 95% | 17+ arquivos de documentação |
-| **Docker Compose** | ✅ 100% | 20+ serviços configurados |
+| **Docker Compose** | ✅ | Stack principal em `backend-java/docker-compose.yml` |
 
 **Cobertura Funcional:**
 - ✅ **Autenticação:** 100% pronta (inclui OAuth2 Google, 2FA, reset de senha)
@@ -28,10 +30,10 @@
 - ✅ **Gestão de Pacientes:** 90% (CRUD + alergias/vacinas/medicações + LGPD)
 - ✅ **Agendamentos:** 95% (criar, listar, cancelar, slots, schedule)
 - ✅ **Prontuários:** 90% (criar, atualizar, histórico de auditoria imutável)
-- 🟡 **Prescrições:** 80% (criação OK, geração de PDF com Celery worker)
+- 🟡 **Prescrições:** criação e geração de PDF com worker interno Spring AMQP
 - 🟡 **Análise com IA:** 80% (endpoints OK, integração com LLM OpenAI)
-- ✅ **Relatórios:** 85% (job management, Celery workers, export CSV/JSON/PDF)
-- ✅ **Observabilidade:** 85% (logs Loki, métricas Prometheus, tracing Jaeger, alertas)
+- ✅ **Relatórios:** job management e exportações implementadas no Reporting Spring Boot
+- ✅ **Observabilidade:** métricas Prometheus, dashboards Grafana e tracing Jaeger/OTEL
 - ✅ **CI/CD:** 100% (GitHub Actions com lint, testes, build Docker e deploy)
 - ✅ **Frontend:** 95% (15+ páginas, lazy loading, RBAC por rota, testes E2E)
 
@@ -48,7 +50,7 @@
 └────────┬────────┘
          │ HTTPS
     ┌────v────────────────────────────────────────────┐
-    │   API GATEWAY (FastAPI :8000)                    │
+    │   API GATEWAY (Spring Cloud Gateway :8000)       │
     │ - JWT Validation (RS256/HS256)                   │
     │ - Rate Limiting (Redis: 300/min auth, 30/min anon│
     │ - Circuit Breaker (3 falhas → open 30s)         │
@@ -326,7 +328,7 @@ GET    /api/v1/ai/records/{recordId}/analyses → 200
 - [x] 3 formatos: JSON, CSV, PDF
 - [x] Job management (lista, status, delete)
 - [x] Celery integration (workers em container separado)
-- [x] **Celery Beat** (agendamento automático)
+- [x] **RabbitMQ/Spring AMQP** (processamento assíncrono atual)
 - [x] Persistência em PostgreSQL (report_jobs, daily_stats)
 - [x] Upload para MinIO (S3-compatible)
 - [x] Pre-signed URLs para download (5 min expiry)
@@ -517,8 +519,8 @@ Queues:
 
 | Workflow | Evento | Ações |
 |----------|--------|-------|
-| **backend-ci.yml** | Push/PR em `backend/` | Lint (ruff) + Testes (pytest) em 6 serviços |
-| **frontend-ci.yml** | Push/PR em `frontend/` | Lint + Testes (vitest) + Build |
+| **backend-ci.yml** | Push/PR em `backend-java/` | Maven/JUnit nos módulos Java e pytest no AI |
+| **Frontend** | Vercel/scripts locais | type-check, lint, testes e build |
 | **docker-build.yml** | Push em `main`/`developer` | Build + Push para GHCR (6 serviços + frontend) |
 | **deploy.yml** | Push em `main` | Deploy via SSH para servidor de produção |
 
@@ -587,7 +589,7 @@ PROD_API_URL — URL da API para build do frontend
 | **Loki** | ✅ | Logs estruturados dos serviços |
 | **Jaeger** | ✅ | Tracing distribuído (OTLP) |
 | **OTEL Collector** | ✅ | Coleta e exporta traces |
-| **Alertmanager** | ✅ | Regras de alerta configuradas (alerts.yml) |
+| **Alertas** | 📋 | Regras Prometheus presentes; Alertmanager não está no Compose atual |
 
 ### Métricas (Prometheus)
 ```
@@ -616,21 +618,21 @@ rabbitmq:15692/metrics (built-in via management plugin)
 
 ## 🚀 DEPLOY & DOCKER COMPOSE
 
-### Serviços Docker Configurados (20+)
+### Serviços Docker Configurados (`backend-java/docker-compose.yml`)
 
 ```yaml
-# Microserviços (6):
-  gateway, iam-service, patient-service, clinical-service,
-  clinical-worker, ai-service, reporting-service, reporting-worker, reporting-beat
+# Serviços de aplicação:
+  gateway, iam-service, patient-clinical-service,
+  ai-service, reporting-service, backup-service
 
-# Bancos de Dados (5):
-  db-iam, db-patient, db-clinical, db-reporting (PostgreSQL 15)
+# Bancos de Dados:
+  db-iam, db-patient-clinical, db-reporting (PostgreSQL 15)
   db-ai (MongoDB 7)
 
 # Infraestrutura (4):
   redis (7-alpine), rabbitmq (3.13-management), minio, mailpit
 
-# Observabilidade (5):
+# Observabilidade:
   prometheus, grafana, jaeger, otel-collector
 
 # Operacional (1):
@@ -653,7 +655,7 @@ O PROMPTUARIO está **95% implementado** com uma base sólida:
 1. ✅ **Core funcional completo** — 6 microserviços com 45+ endpoints
 2. ✅ **CI/CD operacional** — GitHub Actions com lint, testes, build Docker e deploy
 3. ✅ **Frontend em produção** — React 18 com 15+ páginas e testes E2E
-4. ✅ **Observabilidade completa** — Prometheus, Grafana, Loki, Jaeger, Alertmanager
+4. ✅ **Observabilidade ativa** — Prometheus, Grafana, Jaeger e OTEL Collector
 5. 🟡 **Qualidade de código** — Testes unitários em progresso (coverage ~50%)
 
 **Próximos Passos:**
@@ -667,3 +669,160 @@ O PROMPTUARIO está **95% implementado** com uma base sólida:
 **Documento Gerado:** 20 de julho de 2026  
 **Versão:** 1.2.0  
 **Responsável:** Equipe de Engenharia PROMPTUARIO
+## Nota de revisão da arquitetura vigente (05/12/2026)
+
+Este status foi revisado contra `backend-java/docker-compose.yml`, `.github/workflows` e `backend-java/README.md`. A implementação atual é híbrida: Gateway, IAM, Patient-Clinical, Reporting e Backup usam Spring Boot/Java 21; AI usa Python/FastAPI. Patient e Clinical estão unificados em `patient-clinical-service:8002`. As menções históricas a Clinical `8003`, Celery, Loki e Alertmanager devem ser desconsideradas quando divergirem dessa referência.
+## Correção normativa — status verificado no `backend-java`
+
+> Esta seção é a referência atual deste documento. As seções anteriores foram preservadas como histórico de planejamento e podem conter percentuais, endpoints ou componentes de uma arquitetura anterior.
+
+**Base da verificação:** `backend-java/docker-compose.yml`, controllers Java, `backend-java/ai-service/app/main.py`, configurações do Gateway, migrations, testes e workflows versionados.
+
+### 1. Estado geral real
+
+O sistema implementado é uma stack híbrida:
+
+```text
+backend-java/
+├── gateway/                  # Spring Cloud Gateway / Java 21
+├── iam-service/              # Spring Boot / Java 21
+├── patient-clinical-service/ # Spring Boot / Java 21
+├── ai-service/               # FastAPI / Python
+├── reporting-service/        # Spring Boot / Java 21
+├── backup-service/           # Spring Boot / Java 21
+├── observability/            # Prometheus, Grafana e alertas
+├── shared/                   # contratos/apoio Python compartilhado
+├── scripts/
+├── docker-compose.yml
+└── Makefile
+```
+
+Não existe `clinical-service` separado. Patient e Clinical estão unificados no `patient-clinical-service`, com porta `8002` no host e banco único `patient_clinical_db`.
+
+O `backup-service` está implementado e publicado na porta `8006`, mas não possui rota no Gateway atual. O frontend não está dentro do repositório `backend-java`; portanto, seu percentual, páginas e testes não podem ser inferidos deste backend.
+
+### 2. Serviços e portas
+
+| Serviço | Tecnologia | Porta no host | Banco/infraestrutura |
+|---|---|---:|---|
+| Gateway | Spring Cloud Gateway / Java 21 | `8000` | Redis |
+| IAM | Spring Boot / Java 21 | `8001` | PostgreSQL `iam_db`, Redis, RabbitMQ |
+| Patient-Clinical | Spring Boot / Java 21 | `8002` | PostgreSQL `patient_clinical_db`, RabbitMQ, MinIO |
+| AI | FastAPI / Python | `8004` | MongoDB `ai_db`, Redis, RabbitMQ |
+| Reporting | Spring Boot / Java 21 | `8005` | PostgreSQL `reporting_db`, RabbitMQ, MinIO |
+| Backup | Spring Boot / Java 21 | `8006` | PostgreSQL, MongoDB, MinIO/S3 |
+
+Infraestrutura adicional do Compose: Redis 7, RabbitMQ 3.13 Management, MinIO, Prometheus, Grafana, Jaeger, OpenTelemetry Collector, exporters PostgreSQL/MongoDB, Node Exporter e Mailpit.
+
+### 3. Funcionalidades verificadas
+
+#### IAM e segurança — implementado
+
+- Login, refresh token, logout, alteração e recuperação de senha.
+- Autocadastro de paciente.
+- OAuth Google, condicionado às credenciais do ambiente.
+- JWT, blacklist Redis e RBAC com `ADMIN`, `DOCTOR`, `ATTENDANT` e `PATIENT`.
+- CRUD de usuários, listagem de médicos, desativação e reativação.
+- O `TwoFactorService` e a validação de TOTP no login existem, mas não há endpoints públicos de habilitação/verificação 2FA no `AuthController`; os endpoints `/api/v1/auth/2fa/*` descritos anteriormente não são contratos implementados.
+
+#### Pacientes e clínica — implementado
+
+- Cadastro, consulta, atualização, resumo e anonimização LGPD de pacientes.
+- Alergias, vacinas, medicamentos e documentos com armazenamento S3/MinIO.
+- Agendas médicas, slots disponíveis, consultas, confirmação, cancelamento e conclusão.
+- Prontuários SOAP, atualização, histórico de prontuários por paciente, prescrições, exames e atestados.
+- PDFs de prescrições/atestados são disparados por eventos e disponibilizados por URL assinada.
+- O endpoint correto para histórico é `GET /api/v1/records/patient/{patientId}`; não existe `GET /api/v1/records/{id}/history` no controller atual.
+- O método de atualização de paciente é `PATCH /api/v1/patients/{id}`; não `PUT`.
+
+#### AI Service — implementado com ressalva
+
+- `POST /api/v1/ai/analyze` cria job assíncrono em MongoDB (`analysis_jobs`).
+- Consulta de job, listagem por prontuário e diagnóstico de jobs falhos.
+- Tipos: `DRUG_INTERACTION_CHECK`, `SYMPTOM_ANALYSIS` e `CLINICAL_SUMMARY`.
+- Consumo de eventos de prontuário criado e prescrição gerada via RabbitMQ.
+- Retry, circuit breaker, validação de schema, cache Redis quando habilitado e resposta simulada sem chave LLM.
+- Jobs, logs e métricas existem; a auditoria de negócio específica da IA permanece desabilitada e não há tabela relacional de auditoria para o AI Service.
+
+#### Reporting — implementado
+
+- Exportações padrão, customizadas e multi-sheet.
+- Consulta de status, download do resultado e indicadores de consultas, pacientes e médicos.
+- Agendamento de relatórios com cron, parâmetros e destinatários.
+- Auditoria consolidada: logs, resumo, eventos suspeitos e exportação CSV.
+- Webhooks e entregas de webhook possuem controller próprio.
+- O serviço é Spring Boot/Java 21; não há worker Celery no Compose atual.
+
+#### Backup e recuperação — implementado
+
+- Execução e consulta de backup.
+- Dump streaming de PostgreSQL/MongoDB, criptografia, manifesto, retenção e armazenamento S3/MinIO.
+- Restore e drill de recuperação.
+- Auditoria de restore/drill em JSON Lines (`restore-audit.log`).
+
+### 4. Gateway e roteamento
+
+O Gateway implementa CORS, validação JWT, blacklist Redis, rate limiting, propagação de identidade/correlação, tracing, circuit breaker e fallbacks.
+
+Rotas principais configuradas:
+
+| Prefixo | Destino |
+|---|---|
+| `/api/v1/auth/**`, `/api/v1/users/**` | IAM |
+| `/api/v1/patients/**`, `/api/v1/appointments/**`, `/api/v1/schedules/**`, `/api/v1/records/**` | Patient-Clinical |
+| `/api/v1/ai/**` | AI |
+| `/api/v1/reports/**`, `/api/v1/admin/**`, `/api/v1/audit/**` | Reporting |
+| `/rabbitmq/**` | RabbitMQ Management |
+
+`/api/v1/backups/**` não está configurado no Gateway. O endpoint `/api/v1/schedules/**` é roteado para Patient-Clinical; o `ScheduleController` do Reporting existe, mas fica acessível diretamente na porta `8005` enquanto houver essa colisão de prefixo.
+
+### 5. Persistência e eventos
+
+- PostgreSQL separado para IAM, Patient-Clinical e Reporting, com Flyway.
+- MongoDB para jobs de IA.
+- Redis para blacklist JWT, rate limiting e cache.
+- RabbitMQ para eventos de IAM, pacientes, clínica, IA e Reporting.
+- MinIO/S3 para documentos, PDFs, relatórios e backups.
+- Auditoria relacional em IAM e Patient-Clinical; consulta consolidada pelo Reporting.
+
+### 6. Observabilidade real
+
+| Componente | Situação |
+|---|---|
+| Prometheus | Ativo no Compose |
+| Grafana | Ativo com dashboards provisionados |
+| Jaeger | Ativo |
+| OpenTelemetry Collector | Ativo |
+| Alertas Prometheus | Arquivo de regras versionado |
+| Loki | Não está no Compose atual |
+| Alertmanager | Não está no Compose atual |
+
+Os serviços Java expõem métricas Actuator/Prometheus conforme sua configuração; o AI Service possui health/observabilidade próprios; o Backup possui métricas específicas de execução.
+
+### 7. CI e testes versionados
+
+Existem workflows em `.github/workflows/` para CI do backend, build de imagens e deploy. O repositório contém testes Java para IAM, Gateway, Patient-Clinical, Reporting e Backup, além de testes Python para AI.
+
+Isso comprova a existência de cobertura automatizada por módulo, mas não justifica afirmar um percentual global de cobertura, “29/29 smoke tests” ou execução bem-sucedida de todos os cenários sem um relatório de execução correspondente. Esses números históricos não devem ser tratados como status atual verificável.
+
+### 8. Classificação atual
+
+| Área | Status verificado |
+|---|---|
+| IAM, JWT, refresh, logout e RBAC | Implementado |
+| OAuth Google e recuperação de senha | Implementado, condicionado à configuração |
+| 2FA como API pública | Parcial — serviço/validação existem, endpoints dedicados não |
+| Pacientes, clínica e prontuário | Implementado |
+| Prescrições, exames, atestados e PDFs | Implementado |
+| AI assíncrono | Implementado |
+| Auditoria de negócio da IA | Parcial |
+| Reporting, webhooks e schedules | Implementado, com colisão de `/schedules` no Gateway |
+| Backup, restore e drill | Implementado |
+| Gateway e infraestrutura Docker | Implementado |
+| Prometheus, Grafana, Jaeger e OTEL | Implementado |
+| Loki e Alertmanager | Não implementado na topologia atual |
+| Frontend | Fora do escopo de `backend-java` |
+
+**Data da verificação:** 05 de dezembro de 2026.
+
+<!-- Fim da referência normativa do status verificado. -->

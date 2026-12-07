@@ -1,5 +1,7 @@
 # ETAPA 13 — DEFINIÇÃO DO PROCESSO DE SOFTWARE
 
+> **Processo vigente:** desenvolvimento e validação devem usar `backend-java`, Maven/Java 21 para os serviços Spring Boot, pytest somente no `backend-java/ai-service`, Docker Compose em `backend-java/docker-compose.yml` e os workflows atuais em `.github/workflows/`. Referências a seis serviços Python, Celery, Loki/Tempo e `fastapi_services_smoke.py` são históricas.
+
 Este documento define como o processo de software será conduzido no PROMPTUARIO Backend, com foco em execução prática, validação contínua e entrega segura em um ambiente distribuído.
 
 ---
@@ -245,3 +247,4 @@ Em termos práticos, o processo será conduzido assim:
 **Última atualização:** 11 de maio de 2026  
 **Versão:** 1.0  
 **Escopo:** Processo de software para o backend distribuído PROMPTUARIO
+> **Atualização de arquitetura (05/12/2026):** o processo vigente deve usar `backend-java`, Maven/Java 21 para os módulos Spring Boot, pytest somente no AI Service e Docker Compose em `backend-java/docker-compose.yml`. As menções a Celery, Loki/Tempo e aos smoke tests do backend Python são referências históricas ou de planejamento.

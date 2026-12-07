@@ -1,6 +1,6 @@
 # Plano de Testes — Promptuário
 
-Plano alinhado à arquitetura atual: serviços Spring Boot 3.3.4/Java 21 em `backend-java`, serviços auxiliares Python/FastAPI em `backend`, frontend React 18 + TypeScript/Vite e execução local por Docker Compose.
+Plano alinhado à arquitetura atual: serviços Spring Boot 3.3.4/Java 21 e AI Python/FastAPI em `backend-java`, frontend React 18 + TypeScript/Vite e execução local por Docker Compose.
 
 ## 1. Matriz de cobertura
 
@@ -30,7 +30,7 @@ Usar `@WebMvcTest` para controllers, Mockito para dependências externas e `@Dat
 
 ### 2.2 Serviços Python auxiliares
 
-Aplicar pytest aos serviços FastAPI (incluindo IA, reporting e workers), com mocks para PostgreSQL, RabbitMQ, Redis e APIs externas.
+Aplicar pytest ao AI Service FastAPI em `backend-java/ai-service`, com mocks para MongoDB, RabbitMQ, Redis e APIs externas.
 
 ```powershell
 Set-Location backend

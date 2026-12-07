@@ -1,18 +1,18 @@
 # CI/CD Setup - PROMPTUARIO_2026
 
-**Data:** 20 de julho de 2026  
-**Status:** ✅ **Completamente operacional**
+**Data da revisão:** 05 de dezembro de 2026
+**Status:** ✅ **Workflows atuais verificados**
 
 ---
 
 ## 📋 Workflows Implementados
 
-O pipeline de CI/CD do PROMPTUARIO utiliza **GitHub Actions** com 4 workflows principais:
+O pipeline atual utiliza **GitHub Actions** com 3 workflows principais:
 
 | Workflow | Arquivo | Evento | Ações |
 |----------|---------|--------|-------|
-| **Backend CI** | `.github/workflows/backend-ci.yml` | Push/PR em `backend/` | Lint (ruff) + Testes (pytest) em 6 serviços |
-| **Frontend CI** | `.github/workflows/frontend-ci.yml` | Push/PR em `frontend/` | Lint + Testes (vitest) + Build |
+| **Backend CI** | `.github/workflows/backend-ci.yml` | Push/PR em `backend-java/` | Testes Maven e AI Python |
+| **Frontend** | Vercel/scripts locais | Alterações em `frontend/` | type-check, lint, testes e build locais |
 | **Docker Build** | `.github/workflows/docker-build.yml` | Push em `main` ou `developer` | Build + Push para GitHub Container Registry (GHCR) |
 | **Deploy** | `.github/workflows/deploy.yml` | Push em `main` | Deploy via SSH para servidor de produção |
 
@@ -27,30 +27,23 @@ name: Backend CI
 
 on:
   push:
-    paths: ['backend/**']
+    paths: ['backend-java/**']
   pull_request:
-    paths: ['backend/**']
+    paths: ['backend-java/**']
 ```
 
 ### Jobs
 
-1. **Lint** (matrix: 6 serviços)
-   - Executa `ruff check` em cada serviço
-   
-2. **Tests** (matrix: 6 serviços)
-   - Executa `pytest` com cobertura
-   - Gera relatório XML de coverage
-   - Faz upload como artefato
+Os módulos Spring Boot executam `mvn test`. O AI Service Python executa os testes Python definidos no workflow.
 
 ### Serviços na matrix
 ```
-iam-service, patient-service, clinical-service, ai-service, reporting-service, gateway
+gateway, iam-service, patient-clinical-service, ai-service, reporting-service, backup-service
 ```
 
 ### Dependências
-- Python 3.12
-- ruff 0.6.8
-- pytest 8.3.2 + pytest-asyncio + pytest-cov
+- Java 21 e Maven para os módulos Spring Boot
+- Python 3.12 e pytest para o AI Service
 
 ---
 
@@ -68,26 +61,23 @@ on:
 
 ### Jobs
 
-1. **docker-build** (matrix: 6 serviços backend)
+1. **docker-build** (matrix: IAM, Patient-Clinical, Backup e Gateway)
    - Build multi-plataforma com BuildKit
    - Push para `ghcr.io/<owner>/promptuario-<service>:latest`
    - Push para `ghcr.io/<owner>/promptuario-<service>:<commit-sha>`
    - Cache de camadas via GitHub Actions
 
-2. **docker-build-frontend**
-   - Build do frontend React
-   - Injeta `VITE_API_BASE_URL` via build-args
-   - Push para `ghcr.io/<owner>/promptuario-frontend:latest`
+2. **docker-build-ai** e **docker-build-reporting**
+   - Build e publicação das imagens Python AI e Spring Boot Reporting
 
 ### Registry
 ```
 ghcr.io/<organization>/promptuario-iam-service
-ghcr.io/<organization>/promptuario-patient-service
-ghcr.io/<organization>/promptuario-clinical-service
+ghcr.io/<organization>/promptuario-patient-clinical-service
+ghcr.io/<organization>/promptuario-backup-service
 ghcr.io/<organization>/promptuario-ai-service
 ghcr.io/<organization>/promptuario-reporting-service
 ghcr.io/<organization>/promptuario-gateway
-ghcr.io/<organization>/promptuario-frontend
 ```
 
 ---
@@ -106,9 +96,9 @@ on:
 
 Realiza deploy automático via SSH no servidor de produção:
 ```bash
-cd PROMPTUARIO_2026
+cd PROMPTUARIO_CORPORATIVO
 git pull origin main
-cd backend
+cd backend-java
 docker compose up --build -d
 ```
 
@@ -130,7 +120,7 @@ docker compose up --build -d
 Runner simples utilizado pela CI para validar serviços em deploy:
 ```python
 # Executa o script de smoke tests do backend
-python backend/scripts/fastapi_services_smoke.py
+python backend-java/scripts/fastapi_services_smoke.py
 ```
 
 ---
@@ -139,22 +129,21 @@ python backend/scripts/fastapi_services_smoke.py
 
 | Serviço | Test Files | Frameworks |
 |---------|-----------|------------|
-| **IAM** | `test_auth.py`, `test_auth_fastapi.py` | pytest + pytest-asyncio |
-| **Patient** | `test_patient.py`, `test_documents.py`, `test_medication_history.py` | pytest |
-| **Clinical** | `test_clinical.py`, `test_prescription_pdf.py`, `test_rich_notes_and_signature.py` | pytest |
+| **IAM** | `backend-java/iam-service/src/test` | JUnit 5, Mockito e Testcontainers |
+| **Patient-Clinical** | testes JUnit em `backend-java/patient-clinical-service/src/test` | Maven/JUnit |
 | **AI** | `test_ai_service.py`, `test_llm_client.py`, `test_schemas.py`, `test_ai_integration_existing_db.py` | pytest |
-| **Reporting** | `test_schemas.py`, `test_xlsx_builder.py` | pytest |
-| **Gateway** | `test_gateway_resilience.py` | pytest |
+| **Reporting** | `backend-java/reporting-service/src/test` | JUnit 5 e Spring Boot Test |
+| **Gateway** | testes JUnit em `backend-java/gateway/src/test` | Maven/JUnit |
 
 ---
 
 ## 🔒 Boas Práticas Implementadas
 
 - ✅ **Concorrência**: Workflows com `concurrency` para cancelar execuções duplicadas
-- ✅ **Cache**: Cache de dependências Python (pip) e camadas Docker (BuildKit)
+- ✅ **Cache**: Cache Maven/Pip e camadas Docker (BuildKit)
 - ✅ **Matrix Strategy**: Execução paralela por serviço
 - ✅ **Artefatos**: Upload de relatórios de cobertura
-- ✅ **Isolamento de Paths**: Workflows disparam apenas quando `backend/**` ou `frontend/**` são alterados
+- ✅ **Isolamento de Paths**: Workflows de backend disparam quando `backend-java/**` é alterado
 - ✅ **Branch Protection**: (recomendado) Exigir checks passando em `main`
 
 ---
@@ -187,3 +176,6 @@ Desenvolvedor faz push → GitHub Actions detecta mudanças
 **Documento Gerado:** 20 de julho de 2026  
 **Versão:** 1.2.0  
 **Responsável:** Equipe de Engenharia PROMPTUARIO
+## Correção da arquitetura vigente (05/12/2026)
+
+Os workflows atuais usam `backend-java/**`, Java 21/Maven para os módulos Spring Boot e pytest apenas para o AI Service Python. Existem `backend-ci.yml`, `docker-build.yml` e `deploy.yml`; não existe `frontend-ci.yml`. O frontend é validado localmente e publicado na Vercel.

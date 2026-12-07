@@ -1,5 +1,146 @@
 # ETAPA 9 — FRONTEND SPA (REACT + TYPESCRIPT + TAILWINDCSS)
 
+## Implementação vigente
+
+O frontend implementado está no diretório `frontend/` e é uma SPA React 18 com TypeScript, Vite 5 e Tailwind CSS 3. Ele consome o Gateway Spring Cloud em `http://localhost:8000`, não os containers internos diretamente.
+
+Esta documentação deve ser lida junto com `frontend/package.json`, `frontend/src/App.tsx`, `frontend/src/api/`, `frontend/src/store/` e `frontend/vite.config.ts`. A arquitetura descrita abaixo é a do código existente; não há Next.js, React Native ou backend próprio no frontend.
+
+### Stack efetivamente instalada
+
+| Categoria | Implementação |
+|---|---|
+| UI | React `18.3.1`, React DOM `18.3.1` |
+| Linguagem | TypeScript `5.5.3` |
+| Build/dev server | Vite `5.4.2`, plugin React |
+| Estilos | Tailwind CSS `3.4.10`, PostCSS, Autoprefixer |
+| Roteamento | React Router DOM `6.26.0` |
+| API HTTP | Axios `1.7.5` |
+| Estado | Zustand `4.5.5` |
+| Formulários/validação | React Hook Form, Zod, resolvers |
+| Dados/visualização | date-fns, Recharts |
+| Ícones/utilidades | lucide-react, clsx, tailwind-merge |
+| Testes | Vitest, Testing Library, jsdom |
+| E2E | Playwright |
+| Produção | Docker multi-stage + Nginx 1.27 Alpine ou Vercel |
+
+### Estrutura real
+
+```text
+frontend/
+├── Dockerfile
+├── docker-compose.yml
+├── nginx.conf
+├── package.json
+├── package-lock.json
+├── vite.config.ts
+├── tailwind.config.ts
+├── vitest.config.ts
+├── playwright.config.ts
+├── public/favicon.svg
+├── e2e/ai-analysis.spec.ts
+└── src/
+    ├── main.tsx
+    ├── App.tsx
+    ├── index.css
+    ├── api/
+    │   ├── client.ts
+    │   ├── services.ts
+    │   └── __tests__/services.test.ts
+    ├── components/
+    │   ├── layout/
+    │   └── ui/
+    ├── hooks/index.ts
+    ├── pages/
+    │   ├── auth/
+    │   ├── dashboard/
+    │   ├── appointments/
+    │   ├── patients/
+    │   ├── records/
+    │   ├── ai/
+    │   ├── reports/
+    │   ├── health/
+    │   ├── profile/
+    │   └── admin/
+    ├── store/
+    │   ├── auth.store.ts
+    │   └── __tests__/auth.store.test.ts
+    ├── types/index.ts
+    └── utils/index.ts
+```
+
+### Rotas da SPA
+
+Rotas públicas definidas em `src/App.tsx`:
+
+- `/login`;
+- `/forgot-password`;
+- `/reset-password`;
+- `/register-patient`;
+- `/auth/2fa`;
+- `/auth/callback`.
+
+Rotas protegidas por `AuthGuard` e `AppShell`:
+
+- `/dashboard`, `/appointments` e `/profile`;
+- `/patients` e `/patients/:id` para `ADMIN`, `DOCTOR` e `ATTENDANT`;
+- `/records`, `/records/:recordId` e `/patients/:patientId/records` para `ADMIN`, `DOCTOR` e `PATIENT`;
+- `/ai` e `/reports` para `ADMIN` e `DOCTOR`;
+- `/admin/users` e `/admin/audit` somente para `ADMIN`;
+- `/my-health` somente para `PATIENT`.
+
+`AuthGuard` direciona usuários não autenticados para `/login`; `RoleGuard` aplica as roles `ADMIN`, `DOCTOR`, `ATTENDANT` e `PATIENT`.
+
+### Estado e autenticação
+
+`src/store/auth.store.ts` usa Zustand com persistência `promptuario-auth`. Os tokens `access_token` e `refresh_token` são armazenados em `localStorage`. O store executa login, busca `/users/me`, logout, refresh e restauração de sessão.
+
+`src/api/client.ts` cria um cliente Axios com `VITE_API_BASE_URL` ou o padrão `http://localhost:8000/api/v1`. Interceptors adicionam o Bearer token, renovam access token ao receber `401` e redirecionam para `/login` quando a sessão expira. Endpoints públicos de autenticação não recebem token antigo.
+
+### Serviços de API implementados
+
+`src/api/services.ts` possui clientes para:
+
+- autenticação, refresh, logout, troca/reset de senha, OAuth, 2FA e cadastro de paciente;
+- usuários, roles, médicos e desativação/reativação;
+- pacientes, resumo, alergias, vacinas, medicamentos e upload de documentos;
+- consultas, cancelamento, confirmação e conclusão;
+- prontuários, prescrições, PDFs, exames e atestados;
+- análises de IA e consulta de jobs;
+- relatórios, exportações e resumo;
+- auditoria, exportação CSV, resumo e alertas suspeitos.
+
+Os caminhos são relativos ao Gateway, por exemplo `/auth/login`, `/users/me`, `/patients`, `/appointments`, `/records`, `/ai`, `/reports` e `/audit`. O frontend não chama `iam-service:8000`, `patient-clinical-service:8000` ou `ai-service:8000` diretamente no fluxo normal.
+
+### Integração com Vite, Docker e produção
+
+No desenvolvimento, o Vite escuta em `3000` e faz proxy de `/api` para `http://localhost:8000`. A variável `VITE_API_BASE_URL` pode substituir o endereço padrão.
+
+O `frontend/Dockerfile` usa Node 20 Alpine para instalar dependências e executar `npm run build`, depois publica `dist` com Nginx 1.27 Alpine. O Nginx fornece fallback de SPA conforme `nginx.conf`.
+
+Comandos oficiais:
+
+```bash
+cd frontend
+npm install
+npm run dev
+npm run type-check
+npm run lint
+npm test
+npm run test:e2e
+npm run build
+```
+
+O frontend também possui `docker-compose.yml` próprio. A stack backend principal fica em `backend-java/docker-compose.yml`; os dois projetos são executáveis separadamente.
+
+### Testes existentes
+
+Os testes unitários cobrem serviços de API, store de autenticação, login, dashboard, sidebar, saúde do paciente e utilitários. O teste E2E existente cobre o fluxo de análise de IA em `e2e/ai-analysis.spec.ts`.
+
+## Conteúdo histórico — planejamento anterior
+
+As seções abaixo são preservadas apenas para rastreabilidade. Em caso de divergência, prevalecem `frontend/package.json`, `frontend/src/App.tsx`, `frontend/src/api/`, `frontend/src/store/`, `frontend/vite.config.ts`, `frontend/Dockerfile` e `frontend/nginx.conf`.
+
 ## Índice
 
 1. [Visão Geral](#1-visão-geral)
@@ -1130,3 +1271,4 @@ As variáveis `VITE_*` são injetadas pelo Vite no build e ficam disponíveis em
 ```
 
 ---
+> **Referência de implementação (05/12/2026):** o frontend vigente está em `frontend/`, React 18 + TypeScript + Vite + Tailwind, com API em `http://localhost:8000/api/v1`. O diretório `promptuario-frontend/` não existe no workspace atual.

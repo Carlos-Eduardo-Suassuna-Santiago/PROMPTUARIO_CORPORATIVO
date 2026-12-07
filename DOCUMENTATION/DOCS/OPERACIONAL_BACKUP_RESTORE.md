@@ -4,7 +4,7 @@
 
 O fluxo operacional de backup do PROMPTUÁRIO foi implementado como um serviço dedicado chamado `backup-service`.
 Ele executa:
-- backup dos bancos PostgreSQL `iam_db`, `patient_db`, `clinical_db` e `reporting_db`;
+- backup dos bancos PostgreSQL `iam_db`, `patient_clinical_db` e `reporting_db`;
 - backup do banco MongoDB `ai_db`;
 - persistência local em `/var/backups`;
 - upload para MinIO no bucket `backups`;
@@ -23,14 +23,14 @@ Variáveis principais no `docker-compose.yml`:
 ### Manual
 
 ```bash
-cd backend
+cd backend-java
 make backup-once
 ```
 
 ### Agendada
 
 ```bash
-cd backend
+cd backend-java
 make backup
 ```
 
@@ -39,21 +39,21 @@ make backup
 ### PostgreSQL
 
 ```bash
-cd backend
+cd backend-java
 make restore-db FILE=/var/backups/postgresql/iam_db/2026/07/11/postgres_iam_db_20260711_120000.sql.gz TARGET=iam_db
 ```
 
 ### MongoDB
 
 ```bash
-cd backend
+cd backend-java
 make restore-mongo FILE=/var/backups/mongodb/ai_db/2026/07/11/mongo_ai_db_20260711_120000.archive.gz TARGET=ai_db
 ```
 
 ## Verificação
 
 ```bash
-cd backend
+cd backend-java
 make status
 docker compose logs backup-service --tail=100
 ```

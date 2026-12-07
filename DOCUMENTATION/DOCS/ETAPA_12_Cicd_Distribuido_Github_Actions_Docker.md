@@ -1,5 +1,7 @@
 # ETAPA 12 — CI/CD DISTRIBUÍDO
 
+> **Workflows vigentes:** `.github/workflows/backend-ci.yml`, `docker-build.yml` e `deploy.yml`. O escopo principal é `backend-java/**`, com Maven/Java 21 para os módulos Spring Boot e pytest apenas para o AI Service Python. Não existe `frontend-ci.yml` vigente; o frontend é executado/publicado separadamente conforme sua configuração.
+
 # 1. OBJETIVO
 
 A arquitetura CI/CD será responsável por:
@@ -108,11 +110,11 @@ name: Backend CI
 on:
   push:
     paths:
-      - "backend/**"
+      - "backend-java/**"
 
   pull_request:
     paths:
-      - "backend/**"
+      - "backend-java/**"
 
 jobs:
 
@@ -124,11 +126,10 @@ jobs:
       matrix:
         service:
           - iam-service
-          - patient-service
-          - clinical-service
+          - patient-clinical-service
           - ai-service
           - reporting-service
-          - api-gateway
+          - gateway
 
     steps:
 
@@ -142,18 +143,18 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          cd backend/${{ matrix.service }}
+          cd backend-java/${{ matrix.service }}
           pip install -r requirements.txt
 
       - name: Run Lint
         run: |
-          cd backend/${{ matrix.service }}
+          cd backend-java/${{ matrix.service }}
           pip install flake8
           flake8 .
 
       - name: Run Tests
         run: |
-          cd backend/${{ matrix.service }}
+          cd backend-java/${{ matrix.service }}
           pytest
 ```
 
@@ -235,10 +236,9 @@ jobs:
     strategy:
       matrix:
         service:
-          - api-gateway
+          - gateway
           - iam-service
-          - patient-service
-          - clinical-service
+          - patient-clinical-service
           - ai-service
           - reporting-service
 
@@ -257,7 +257,7 @@ jobs:
         run: |
           docker build \
             -t myorg/${{ matrix.service }}:latest \
-            ./backend/${{ matrix.service }}
+            ./backend-java/${{ matrix.service }}
 
       - name: Push Docker Image
         run: |
@@ -397,3 +397,4 @@ DOCKER --> DEPLOY
 # Frontend
 
 ## Tipos
+> **Atualização de arquitetura (05/12/2026):** os workflows vigentes são `backend-ci.yml`, `docker-build.yml` e `deploy.yml`, com escopo principal em `backend-java/**`. O pipeline descrito abaixo para `backend/`, seis serviços Python e `frontend-ci.yml` é histórico. O frontend é publicado pela Vercel.
