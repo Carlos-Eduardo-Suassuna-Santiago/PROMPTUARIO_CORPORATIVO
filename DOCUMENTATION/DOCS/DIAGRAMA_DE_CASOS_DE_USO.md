@@ -54,3 +54,4 @@ O limite do sistema engloba:
 ## 5. Conclusao
 
 O diagrama consolida a visao de negocio do PROMPTUARIO Backend e mostra como os perfis de usuario interagem com os modulos principais do sistema distribuido.
+> **Referência de implementação (05/12/2026):** os casos de uso são executados pelo frontend web → Gateway Spring Cloud/Java 21 (`8000`) → IAM (`8001`), Patient-Clinical (`8002`), AI Python/FastAPI (`8004`) e Reporting (`8005`). O domínio Patient/Clinical não possui serviços separados.

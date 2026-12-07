@@ -1,4 +1,10 @@
-# ETAPA 14.5 — AI SERVICE
+# ETAPA 14.5 — AI SERVICE (REFERÊNCIA CONSOLIDADA)
+
+> Este arquivo é uma referência de compatibilidade. O modelo lógico vigente está consolidado em [ETAPA 14 — Modelo Lógico Unificado de Dados](ETAPA_14_Modelo_Logico_Do_Banco_De_Dados.md), na seção AI/MongoDB `ai_db`.
+>
+> A fonte de verdade é `backend-java/ai-service/app/domain/services/ai_service.py`, com a coleção `analysis_jobs`, seus índices criados no startup e referências lógicas a `patient_id`/`record_id`. O conteúdo abaixo é histórico.
+
+## Conteúdo histórico
 
 Este documento descreve o modelo lógico do AI Service. A persistência é feita em MongoDB para acomodar payloads e respostas mais flexíveis.
 
@@ -27,3 +33,4 @@ A coleção principal do AI Service é `analysis_jobs`.
 
 - `record_id` referencia logicamente `medical_records.id` do Clinical Service.
 - `patient_id` referencia logicamente `patients.id` do Patient Service.
+> **Referência de implementação (05/12/2026):** o modelo AI vigente está em `backend-java/ai-service`, Python/FastAPI, com MongoDB `ai_db`, Redis e RabbitMQ.

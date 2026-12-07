@@ -974,3 +974,4 @@ Ou:
 ```text
 generate docker-compose and networking
 ```
+> **Atualização de arquitetura (05/12/2026):** os nomes de eventos e participantes devem ser interpretados à luz da unificação Patient-Clinical. O consumidor de PDFs atual é um listener Spring AMQP interno; não há `clinical-service` separado nem workers Celery ativos na stack Java.

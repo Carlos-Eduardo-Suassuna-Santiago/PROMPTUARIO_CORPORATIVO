@@ -23,18 +23,18 @@ A aplicação web foi desenvolvida como uma Single Page Application (SPA) reativ
 ---
 
 ## 2. Backend (Microsserviços e API)
-O backend é composto por 6 microsserviços independentes e orientados a eventos, todos desenvolvidos em Python moderno.
+O backend atual é híbrido: os serviços principais foram migrados para Spring Boot 3.3.4/Java 21 e o AI Service permanece em Python/FastAPI.
 
 | Tecnologia | Descrição / Uso no Projeto |
 | :--- | :--- |
-| **Python 3.12** | Linguagem principal do backend. |
-| **FastAPI** | Framework web assíncrono e de altíssima performance para construir as APIs REST. Utilizado em todos os serviços. |
-| **Pydantic** | Validação de dados rigorosa e serialização. |
-| **SQLAlchemy (Async)** | ORM assíncrono padrão para comunicação com bancos SQL. |
-| **AsyncPG** | Driver de banco de dados ultrarrápido para PostgreSQL. |
-| **Celery** | Gerenciador de tarefas em segundo plano (background workers). Usado para geração de relatórios e IA pesada. |
-| **Pytest** | Framework de testes unitários e de integração do backend. |
-| **Uvicorn** | Servidor ASGI padrão para rodar as aplicações FastAPI em produção e desenvolvimento. |
+| **Java 21** | Linguagem dos serviços migrados. |
+| **Spring Boot 3.3.4** | Framework de IAM, Gateway, Patient-Clinical, Reporting e Backup. |
+| **Spring Cloud Gateway** | Roteamento, CORS e resiliência do Gateway. |
+| **Spring Data JPA/Flyway** | Persistência e migrações dos serviços Java. |
+| **Spring AMQP** | Eventos RabbitMQ e workers internos. |
+| **Python 3.12/FastAPI** | Implementação atual do AI Service. |
+| **Maven** | Build e testes dos módulos Java. |
+| **Pytest** | Testes do AI Service e componentes Python auxiliares. |
 
 ---
 
@@ -43,9 +43,9 @@ Estratégia de persistência poligota, usando o melhor banco para a necessidade 
 
 | Tecnologia | Descrição / Uso no Projeto |
 | :--- | :--- |
-| **PostgreSQL 15** | Banco de Dados relacional. Serviços como IAM, Patient, Clinical e Reporting possuem instâncias ou *schemas* logicamente isolados. |
+| **PostgreSQL 15** | Bancos relacionais dedicados para IAM, Patient-Clinical e Reporting. |
 | **MongoDB 7** | Banco NoSQL orientado a documentos. Usado exclusivamente no `ai-service` para flexibilidade no armazenamento dos dados não-estruturados gerados pela LLM (Language Model). |
-| **Redis 7** | Armazenamento em memória ultra-rápido. Usado para: Blacklist de JWT (Logout), Rate Limiting, e como *Broker* de mensagens do Celery. |
+| **Redis 7** | Cache, blacklist de JWT e suporte operacional do Gateway. |
 | **MinIO** | Servidor de *Object Storage* compatível com a API do **Amazon S3**. Usado para armazenar PDFs, laudos, prescrições e backups. |
 
 ---
@@ -55,7 +55,7 @@ A espinha dorsal para a comunicação assíncrona que mantém os microsserviços
 
 | Tecnologia | Descrição / Uso no Projeto |
 | :--- | :--- |
-| **RabbitMQ 3.13** | *Message Broker* (mensageria). Quando um paciente é criado no `iam-service`, o evento é publicado no RabbitMQ e lido pelo `patient-service`, evitando dependência síncrona. |
+| **RabbitMQ 3.13** | *Message Broker* para eventos e processamento assíncrono entre IAM, Patient-Clinical, AI e Reporting. |
 
 ---
 
@@ -67,7 +67,7 @@ Conjunto de ferramentas para garantir que a saúde da infraestrutura e dos fluxo
 | **Prometheus** | Banco de dados Time-Series focado no *scraping* (coleta) de métricas de todos os microsserviços, RabbitMQ e Node (host). |
 | **Grafana** | Plataforma de visualização visual com *Dashboards* que lêem os dados do Prometheus para exibir consumo de CPU, erros 500, e fluxos de mensagens. |
 | **Jaeger** | Ferramenta de Tracing (Rastreamento Distribuído). Permite enxergar a jornada de uma requisição desde que entra no API Gateway até o banco de dados de um serviço no fundo da rede. |
-| **OpenTelemetry (OTEL)** | Agente coletor de telemetria padronizado pelo qual as aplicações Python enviam seus rastreios (logs/traces). |
+| **OpenTelemetry (OTEL)** | Coleta e exportação de traces dos serviços atuais. |
 | **Mailpit** | Servidor SMTP local (Fake SMTP) focado no ambiente de desenvolvimento para interceptar e validar envios de e-mail sem precisar enviar e-mails de verdade. |
 
 ---
@@ -77,7 +77,7 @@ Conjunto de ferramentas para garantir que a saúde da infraestrutura e dos fluxo
 | Tecnologia | Descrição / Uso no Projeto |
 | :--- | :--- |
 | **Docker & Docker Compose** | Containerização completa. Todos os serviços são executados em contêineres isolados, garantindo que "se funciona localmente, funciona em produção". |
-| **GitHub Actions** | Pipeline CI/CD. Executa automaticamente verificação de código (Lint), Testes e o *Deploy* contínuo via SSH. |
+| **GitHub Actions** | CI, build/publicação das imagens e deploy via SSH do backend Java. |
 | **AWS EC2 (Ubuntu)** | Instância de nuvem virtual na qual o backend e todos os contêineres de dados/mensageria são hospedados. |
 | **Vercel** | Provedor de hospedagem serverless ultrarrápida onde a interface do usuário (Frontend React) está hospedada. |
 | **DuckDNS** | Provedor de DNS dinâmico gratuito que roteia a comunicação da AWS caso o IP dinâmico sofra alterações. |

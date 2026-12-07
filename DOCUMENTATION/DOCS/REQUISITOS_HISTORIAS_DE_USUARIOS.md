@@ -5,7 +5,6 @@
 Este documento organiza todos os requisitos funcionais do PROMPTUARIO Backend no formato de histórias de usuários seguindo padrão Agile/BDD.
 
 ---
-
 ## 1. Organização de Requisitos
 
 **Estrutura:**
@@ -17,7 +16,6 @@ Este documento organiza todos os requisitos funcionais do PROMPTUARIO Backend no
 - **Status:** ⭕ Não iniciado | 🔵 Em progresso | ✅ Completo
 
 ---
-
 ## 2. ÉPICO 1: AUTENTICAÇÃO E GESTÃO DE ACESSO
 
 ### 2.1 H-AUTH-001: Autenticação via Email e Senha
@@ -842,3 +840,106 @@ Este documento organiza todos os requisitos funcionais do PROMPTUARIO Backend no
 **Versão:** 1.0  
 **Total de histórias:** 39  
 **Cobertura:** 56% completo, 44% planejado
+> **Referência de implementação (05/12/2026):** as histórias são atendidas pela arquitetura `backend-java`: Gateway Spring Cloud (`8000`), IAM (`8001`), Patient-Clinical (`8002`), AI Python/FastAPI (`8004`) e Reporting (`8005`). Itens marcados como planejados continuam requisitos, não funcionalidades necessariamente implementadas.
+# Baseline vigente — implementação em `backend-java`
+
+> Esta seção é a referência normativa deste documento. O conteúdo histórico abaixo foi mantido para rastreabilidade, mas não deve ser usado para classificar o estado atual do sistema.
+
+## Estado implementado
+
+O sistema implementado está organizado nos módulos `gateway`, `iam-service`, `patient-clinical-service`, `ai-service`, `reporting-service`, `backup-service` e `observability`, dentro de `backend-java/`. O acesso externo passa pelo Gateway; os serviços internos não devem ser tratados como uma arquitetura FastAPI distribuída.
+
+### Autenticação, autorização e usuários — implementado
+
+- `POST /api/v1/auth/login`, `/refresh` e `/logout` para emissão, rotação e revogação de tokens JWT.
+- `POST /api/v1/auth/change-password`, `/forgot-password`, `/reset-password` e `/register-patient`.
+- OAuth Google em `GET /api/v1/auth/oauth/google`, `/google/callback` e `/accounts`, condicionado às credenciais do ambiente.
+- RBAC com `ADMIN`, `DOCTOR`, `ATTENDANT` e `PATIENT`, blacklist Redis e validação de JWT no Gateway e nos serviços.
+- Usuários: `GET/POST /api/v1/users`, `GET /me`, `GET /doctors`, `GET /{id}`, `PUT /{id}`, `PUT /{id}/role`, `DELETE /{id}` e `POST /{id}/reactivate`.
+- `ADMIN` gerencia usuários; `ATTENDANT` pode criar somente pacientes; atualização de perfil próprio é permitida conforme as regras do IAM.
+
+### Pacientes — implementado
+
+- `GET/POST /api/v1/patients`, `GET /me`, `GET/PATCH/DELETE /{id}` e `GET /{id}/summary`.
+- Alergias, vacinas e medicamentos em `POST/GET /{id}/allergies`, `/vaccines` e `/medications`.
+- Documentos em `POST /{id}/documents/upload` e `GET /{id}/documents` com armazenamento S3/MinIO.
+- `DELETE /{id}` executa anonimização LGPD para `ADMIN`; o histórico não é removido.
+
+### Agenda, consultas e prontuário — implementado
+
+- Agendas: `POST/GET /api/v1/schedules` e `GET /api/v1/schedules/{id}/available-slots`; a consulta de slots disponíveis é pública.
+- Consultas: `GET/POST /api/v1/appointments`, `GET /{id}` e `PATCH /{id}/confirm`, `/cancel` e `/complete`.
+- Prontuários: `POST/GET /api/v1/records`, `GET/PATCH /{id}` e `GET /patient/{patientId}` com paginação e controle de acesso.
+- Prescrições, exames e atestados são tratados sob `/api/v1/records/{recordId}`; PDFs são gerados de forma assíncrona e disponibilizados por URL assinada.
+- Eventos clínicos são publicados/consumidos via RabbitMQ.
+
+### AI Service — implementado com ressalva de auditoria
+
+- FastAPI em `backend-java/ai-service/app/main.py`.
+- `POST /api/v1/ai/analyze` retorna `202` e cria jobs MongoDB na coleção `analysis_jobs`.
+- `GET /api/v1/ai/jobs/{job_id}`, `GET /api/v1/ai/records/{record_id}/analyses` e `GET /api/v1/ai/debug/errors`.
+- Tipos: `DRUG_INTERACTION_CHECK`, `SYMPTOM_ANALYSIS` e `CLINICAL_SUMMARY`; estados: `PENDING`, `RUNNING`, `COMPLETED` e `FAILED`.
+- Consome eventos de prontuário criado e prescrição gerada; usa RabbitMQ, Redis, retry, circuit breaker e cache do cliente LLM.
+- A trilha de auditoria de negócio da IA não está ativa: há jobs, logs e métricas, mas não há tabela relacional nem endpoint de auditoria próprio.
+
+### Reporting Service — implementado
+
+- Exportações: `POST /api/v1/reports/export`, `/export/custom` e `/export/multi-sheet`.
+- Consulta de jobs: `GET /api/v1/reports/export/{id}` e download em `/download` quando concluído.
+- Indicadores: `GET /consultations`, `/patients`, `/doctors` e `/summary`.
+- Agendas de relatórios: `POST/GET /api/v1/schedules`, `GET/PUT/DELETE /{id}`; cron deve conter cinco campos.
+- Execuções e auditoria de relatórios são persistidas no PostgreSQL do Reporting Service, incluindo `report_audit_logs`.
+
+### Auditoria — implementado
+
+- IAM e Patient-Clinical persistem `audit_logs` em seus respectivos PostgreSQL.
+- O registro inclui serviço, tabela, operação, registro, ator, papel, e-mail, valores anterior/novo, IP, `X-Request-Id`, `X-Correlation-Id` e timestamp.
+- Reporting consulta a auditoria consolidada em `GET /api/v1/audit/logs`, `/summary`, `/suspicious` e `/export` (CSV), restritos a `ADMIN`.
+- Backup registra restore e drill em `restore-audit.log` no formato JSON Lines.
+- A auditoria é distinta dos logs operacionais; Loki não está ativo na topologia atual.
+
+### Backup, Gateway e operação — implementado
+
+- Backup: `GET /api/v1/backups/healthz`, `GET /status`, `POST /execute` e `POST /restore`.
+- Backup suporta PostgreSQL, MongoDB, streaming, criptografia, manifesto, retenção, S3/MinIO, restore e drill.
+- Gateway implementa roteamento, JWT, blacklist Redis, rate limiting, headers de segurança, tracing e circuit breaker/fallback.
+- Docker Compose inclui PostgreSQL IAM/Clinical/Reporting, MongoDB, Redis, RabbitMQ, MinIO, serviços, exporters, Prometheus, Grafana, Jaeger, OpenTelemetry Collector e Mailpit.
+- Observabilidade ativa: Prometheus, Grafana, Jaeger e OpenTelemetry. Loki não faz parte da implementação atual.
+
+## Matriz de status atual
+
+| Épico | Status real |
+|---|---|
+| Autenticação, OAuth, RBAC e usuários | Implementado |
+| Pacientes, dados clínicos e documentos | Implementado |
+| Agenda, consultas e prontuários | Implementado |
+| Prescrições, exames, atestados e PDFs | Implementado |
+| Análises assíncronas com IA | Implementado |
+| Auditoria IAM/Patient-Clinical/Reporting | Implementado |
+| Auditoria de negócio da IA | Parcial |
+| Relatórios e agendas de relatórios | Implementado |
+| Backup, restauração e drill | Implementado |
+| Gateway, mensageria, cache e armazenamento | Implementado |
+| Prometheus, Grafana, Jaeger e OpenTelemetry | Implementado |
+| Loki | Não implementado |
+
+## Referências normativas do código
+
+```text
+backend-java/
+├── gateway/
+├── iam-service/
+├── patient-clinical-service/
+├── ai-service/
+├── reporting-service/
+├── backup-service/
+├── observability/
+├── docker-compose.yml
+└── Makefile
+```
+
+Rotas e histórias descritas somente nas seções antigas deste arquivo, mas ausentes dos controllers, routers, configurações ou migrations acima, são requisitos históricos e não funcionalidades implementadas.
+
+---
+
+<!-- Fim da referência vigente e do conteúdo histórico preservado. -->

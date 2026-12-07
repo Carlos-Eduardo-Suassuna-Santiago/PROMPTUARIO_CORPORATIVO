@@ -43,7 +43,7 @@ flowchart TB
         PAT_EVENTS["Eventos\nPatientCreated · PatientUpdated · AllergyAdded"]
     end
 
-    subgraph CLINICO["🏥 Clinical Service (:8003)"]
+    subgraph CLINICO["🏥 Patient-Clinical Service (:8002)"]
         direction TB
         CLIN_AGENDA["Agenda Médica · Slots"]
         CLIN_CONSULTA["Consultas\nAgendamento · Cancelamento"]
@@ -62,23 +62,23 @@ flowchart TB
 
     subgraph REPORTING_MODULO["📊 Reporting Service (:8005)"]
         direction TB
-        REP_EXPORT["Exportação\nCSV · JSON · PDF · Celery Workers"]
+        REP_EXPORT["Exportação\nCSV · JSON · PDF · Spring Boot"]
         REP_DASH["Dashboard\nConsultas/dia · Métricas operacionais"]
         REP_EVENTS["Consome Eventos\nAppointmentCreated · PatientCreated"]
     end
 
     subgraph OBSERVABILIDADE["📈 Observabilidade"]
         direction TB
-        OBS_LOGS["Logs · Loki + Grafana"]
+        OBS_LOGS["Métricas · Prometheus + Grafana"]
         OBS_METRICS["Métricas · Prometheus"]
         OBS_TRACING["Tracing · OpenTelemetry + Jaeger"]
-        OBS_ALERT["Alertas · Alertmanager"]
+        OBS_ALERT["Tracing · OTEL + Jaeger"]
     end
 
     subgraph INFRA_APOIO["🛠️ Infraestrutura"]
         direction TB
         RABBITMQ["🐰 RabbitMQ · Event Bus\nDLX · Dead Letter Queue"]
-        REDIS["🔥 Redis\nCache · Blacklist · Rate Limit · Celery Broker"]
+        REDIS["🔥 Redis\nCache · Blacklist · Rate Limit"]
         MINIO["📦 MinIO (S3)\nPDFs · Relatórios · Backups"]
     end
 
@@ -138,9 +138,9 @@ flowchart TB
 - O **Patient Service** organiza o cadastro, dados demográficos, alergias, vacinas, medicações contínuas e anonimização LGPD.
 - O **Clinical Service** concentra o fluxo assistencial principal: agenda médica, consultas, prontuários (com histórico imutável), prescrições e solicitações de exame.
 - O **AI Service** executa análises assíncronas (interação medicamentosa, análise de sintomas, resumo clínico) com integração LLM (OpenAI).
-- O **Reporting Service** consolida informações para relatórios e exportações (CSV, JSON, PDF) com workers Celery e agendamento via Celery Beat.
-- A **observabilidade** acompanha toda a operação via Prometheus + Grafana + Loki + Jaeger + Alertmanager.
-- A **infraestrutura** utiliza RabbitMQ (event bus com DLX), Redis (cache, rate limit, blacklist, broker Celery) e MinIO (storage S3 para PDFs e relatórios).
+- O **Reporting Service** consolida informações para relatórios e exportações (CSV, JSON, PDF) na implementação Spring Boot atual.
+- A **observabilidade** acompanha a operação via Prometheus + Grafana + Jaeger + OpenTelemetry Collector.
+- A **infraestrutura** utiliza RabbitMQ (event bus com DLX), Redis (cache, rate limit e blacklist) e MinIO (storage S3 para PDFs e relatórios).
 
 ## Fluxo de Eventos (RabbitMQ)
 
@@ -166,3 +166,4 @@ Este diagrama complementa o documento de [casos de uso](DIAGRAMA_DE_CASOS_DE_USO
 **Documento Gerado:** 20 de julho de 2026  
 **Versão:** 1.2.0  
 **Diagrama:** `DOCUMENTATION/DIAGRAMS/Visao_Funcional_Sistema.png`
+> **Atualização de arquitetura (05/12/2026):** Patient e Clinical são atualmente um único serviço `patient-clinical-service` na porta `8002`. A observabilidade vigente usa Prometheus, Grafana, Jaeger e OTEL; Loki e Alertmanager não estão ativos no Compose atual. Consulte `ARQUITETURA_DE_SOFTWARE.md` para a referência atual.

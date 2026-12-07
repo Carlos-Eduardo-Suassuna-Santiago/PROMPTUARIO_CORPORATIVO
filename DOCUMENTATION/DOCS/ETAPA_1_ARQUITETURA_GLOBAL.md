@@ -132,26 +132,34 @@ AI --> REPORTING
 # 3. ESTRUTURA GLOBAL DO PROJETO
 
 ```text
-backend/
-├── api-gateway/
+backend-java/
+├── README.md
+├── Makefile
+├── .env.example
+├── gateway/
 ├── iam-service/
-├── patient-service/
-├── clinical-service/
+├── patient-clinical-service/
 ├── ai-service/
 ├── reporting-service/
-└── shared/
+├── shared/
+├── observability/
+├── scripts/
+├── backup-service/
+└── docker-compose.yml
 
 frontend/
+├── package.json
+├── vite.config.ts
 └── src/
+    ├── api/
     ├── components/
-    ├── pages/
-    ├── services/
     ├── hooks/
-    ├── contexts/
-    ├── layouts/
-    ├── routes/
+    ├── pages/
+    ├── store/
     ├── utils/
-    └── types/
+    ├── types/
+    ├── App.tsx
+    └── main.tsx
 ```
 ---
 
@@ -318,18 +326,30 @@ USERSVC --> EVENTP
 
 ---
 
-## Estrutura Interna
+## Estrutura Interna — IAM Service (Spring Boot/Java 21)
 
 ```text
-iam-service/
-├── app/
-│   ├── api/
-│   ├── auth/
-│   ├── users/
-│   ├── roles/
-│   ├── jwt/
-│   ├── repositories/
-│   └── messaging/
+backend-java/iam-service/
+├── Dockerfile
+├── Dockerfile.runtime
+├── pom.xml
+└── src/
+    ├── main/
+    │   ├── java/br/edu/ifrn/promptuario/iam/
+    │   │   ├── config/
+    │   │   ├── controller/
+    │   │   ├── dto/
+    │   │   ├── exception/
+    │   │   ├── messaging/
+    │   │   ├── model/
+    │   │   ├── repository/
+    │   │   ├── security/
+    │   │   ├── service/
+    │   │   └── IamServiceApplication.java
+    │   └── resources/
+    │       ├── application.yml
+    │       └── db/migration/
+    └── test/java/br/edu/ifrn/promptuario/iam/
 ```
 
 ---
@@ -366,3 +386,4 @@ Tabelas:
 * Demografia
 * Contatos
 * Metadados
+> **Atualização de arquitetura (05/12/2026):** as árvores de diretórios deste documento foram revisadas conforme a implementação vigente em `backend-java`. Patient e Clinical estão unificados em `patient-clinical-service:8002`, o AI Service permanece em Python/FastAPI e os demais serviços usam Spring Boot/Java 21.

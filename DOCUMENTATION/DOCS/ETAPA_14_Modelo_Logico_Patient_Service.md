@@ -1,4 +1,10 @@
-# ETAPA 14.2 — PATIENT SERVICE
+# ETAPA 14.2 — PATIENT SERVICE (REFERÊNCIA CONSOLIDADA)
+
+> Este arquivo é uma referência de compatibilidade. O domínio Patient está consolidado com Clinical em [ETAPA 14 — Modelo Lógico Unificado de Dados](ETAPA_14_Modelo_Logico_Do_Banco_De_Dados.md), no PostgreSQL `patient_clinical_db`.
+>
+> A fonte de verdade é `backend-java/patient-clinical-service/src/main/resources/db/migration/V1__init_patient_clinical_schema.sql`. Não existe `patient_db` separado na implementação atual. O conteúdo abaixo é histórico.
+
+## Conteúdo histórico
 
 Este documento descreve o modelo lógico do Patient Service, responsável pelo cadastro clínico-demográfico do paciente e seus históricos básicos.
 
@@ -76,3 +82,4 @@ Este documento descreve o modelo lógico do Patient Service, responsável pelo c
 - `patients 1 -> N vaccines`
 - `patients 1 -> N continuous_medications`
 - `patients.user_id` referencia logicamente `users.id` do IAM Service.
+> **Atualização de arquitetura (05/12/2026):** este modelo representa o domínio Patient, atualmente persistido no banco unificado do `patient-clinical-service` (`patient_clinical_db`). O serviço e o diretório `patient-service` separados não existem na stack vigente.

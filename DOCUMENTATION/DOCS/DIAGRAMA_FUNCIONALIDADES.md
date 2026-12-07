@@ -8,7 +8,7 @@ graph TB
     end
 
     subgraph Gateway["🔀 API Gateway (:8000)"]
-        GATEWAY["Gateway Central<br/>(FastAPI)"]
+        GATEWAY["Gateway Central<br/>(Spring Cloud Gateway / Java 21)"]
         AUTH_MIDDLEWARE["Middleware de Autenticação<br/>• Validação JWT<br/>• Blacklist Redis"]
         RATE_LIMIT["Rate Limiting<br/>• Anônimo: 30/min<br/>• Autenticado: 300/min<br/>• API Key: 120/min"]
         CIRCUIT_BREAKER["Circuit Breaker<br/>• 3 falhas → open<br/>• Reset após 30s"]
@@ -36,7 +36,7 @@ graph TB
         PATIENT_DB[("PostgreSQL<br/>Pacientes, Alergias<br/>Vacinas, Medicamentos")]
     end
 
-    subgraph CLINICAL["🏥 Clinical Service (:8003)"]
+    subgraph CLINICAL["🏥 Patient-Clinical Service (:8002)"]
         APPOINTMENTS["Consultas<br/>• POST /appointments<br/>• GET /appointments"]
         SCHEDULES["Agendas Médicas<br/>• POST /schedules<br/>• Gestão de horários"]
         RECORDS["Prontuários<br/>• POST /records<br/>• GET /records<br/>• Histórico imutável"]
@@ -60,7 +60,7 @@ graph TB
     subgraph REPORTING["📊 Reporting Service (:8005)"]
         REPORT_EXPORT["Exportação de Relatórios<br/>• POST /reports/export<br/>• GET /reports/export/{id}<br/>• GET /reports/export/{id}/download"]
         DASHBOARD["Dashboard / Estatísticas<br/>• GET /reports/consultations<br/>• GET /reports/patients<br/>• GET /reports/doctors<br/>• GET /reports/summary"]
-        CELERY_WORKER["Workers Celery<br/>• Processamento assíncrono<br/>• Geração CSV, JSON, PDF"]
+        REPORT_WORKER["Spring Boot Reporting<br/>• Processamento de relatórios<br/>• Geração CSV, JSON, PDF"]
         EVENTS_REPORT_CONSUME["Eventos Consumidos<br/>• AppointmentCreated ← 🐰<br/>• AppointmentCancelled ← 🐰<br/>• PatientCreated ← 🐰<br/>• MedicalRecordCreated ← 🐰"]
         REPORT_DB[("PostgreSQL<br/>Jobs, DailyStats")]
         REPORT_S3[("MinIO (S3)<br/>Relatórios CSV/PDF")]
@@ -73,7 +73,6 @@ graph TB
         MINIO[("📦 MinIO (S3)<br/>Armazenamento de Arquivos")]
         PROMETHEUS[("📈 Prometheus<br/>Métricas")]
         GRAFANA[("📊 Grafana<br/>Dashboards")]
-        LOKI[("📝 Loki<br/>Logs Centralizados")]
     end
 
     %% Conexões do Gateway
@@ -126,9 +125,9 @@ graph TB
     EVENTS_AI_PUBLISH --> RABBITMQ
 
     %% Conexões Reporting
-    REPORT_EXPORT --> CELERY_WORKER
-    CELERY_WORKER --> REPORT_DB
-    CELERY_WORKER --> REPORT_S3
+    REPORT_EXPORT --> REPORT_WORKER
+    REPORT_WORKER --> REPORT_DB
+    REPORT_WORKER --> REPORT_S3
     DASHBOARD --> REPORT_DB
     RABBITMQ --> EVENTS_REPORT_CONSUME
 
@@ -140,7 +139,6 @@ graph TB
     JOB_MANAGER -.-> PROMETHEUS
     REPORT_EXPORT -.-> PROMETHEUS
     PROMETHEUS -.-> GRAFANA
-    LOKI -.-> GRAFANA
 
     %% Legenda
     subgraph LEGENDA["Legenda"]
@@ -170,8 +168,8 @@ graph TB
     class PATIENT_CRUD,ALLERGIES,VACCINES,MEDICATIONS,EVENTS_PATIENT,EVENTS_PATIENT_CONSUME,PATIENT_DB patient
     class APPOINTMENTS,SCHEDULES,RECORDS,PRESCRIPTIONS,EVENTS_CLINICAL,CLINICAL_DB,CLINICAL_S3 clinical
     class DRUG_CHECK,SYMPTOM_ANALYSIS,SUMMARY,JOB_MANAGER,EVENTS_AI_CONSUME,EVENTS_AI_PUBLISH,AI_DB,AI_CACHE ai
-    class REPORT_EXPORT,DASHBOARD,CELERY_WORKER,EVENTS_REPORT_CONSUME,REPORT_DB,REPORT_S3 reporting
-    class RABBITMQ,POSTGRESQL,REDIS,MINIO,PROMETHEUS,GRAFANA,LOKI infra
+    class REPORT_EXPORT,DASHBOARD,REPORT_WORKER,EVENTS_REPORT_CONSUME,REPORT_DB,REPORT_S3 reporting
+    class RABBITMQ,POSTGRESQL,REDIS,MINIO,PROMETHEUS,GRAFANA infra
 ```
 
 ## Tabela Resumo de Funcionalidades por Microsserviço
@@ -181,9 +179,9 @@ graph TB
 | **🔀 API Gateway** | `:8000` | Roteamento, Auth middleware, Rate limiting, Circuit breaker, Cache, Health check | Redis (cache) | — |
 | **🔐 IAM Service** | `:8001` | Login, Refresh token, CRUD usuários, Roles/Permissões, JWT | PostgreSQL + Redis | `UserCreated`, `UserDeactivated` |
 | **👤 Patient Service** | `:8002` | Cadastro paciente, Alergias, Vacinas, Medicamentos, Anonimização LGPD | PostgreSQL | `PatientCreated`, `PatientUpdated`, `AllergyAdded` |
-| **🏥 Clinical Service** | `:8003` | Agendamento consultas, Prontuários, Prescrições, Agendas médicas | PostgreSQL + MinIO | `AppointmentCreated`, `AppointmentCancelled`, `MedicalRecordCreated`, `PrescriptionGenerated` |
+| **🏥 Patient-Clinical Service** | `:8002` | Pacientes, agendamentos, prontuários, prescrições e agendas | PostgreSQL + MinIO | `AppointmentCreated`, `AppointmentCancelled`, `MedicalRecordCreated`, `PrescriptionGenerated` |
 | **🤖 AI Service** | `:8004` | Interação medicamentosa, Análise sintomas, Resumo clínico, Jobs assíncronos | MongoDB + Redis | `AnalysisCompleted` |
-| **📊 Reporting Service** | `:8005` | Exportação relatórios (CSV/JSON/PDF), Dashboard estatísticas, Workers Celery | PostgreSQL + MinIO | — (apenas consome) |
+| **📊 Reporting Service** | `:8005` | Exportação relatórios (CSV/JSON/PDF), Dashboard e estatísticas | PostgreSQL + MinIO | — (apenas consome) |
 
 ## Fluxo de Eventos entre Microsserviços
 
@@ -238,3 +236,4 @@ flowchart LR
 
 `*` Regra de 24h de antecedência  
 `†` Apenas próprios relatórios
+> **Atualização de arquitetura (05/12/2026):** o diagrama histórico separa Patient (`8002`) e Clinical (`8003`). Na implementação atual eles estão unificados em `patient-clinical-service` (`8002`), com Gateway/ IAM/ Reporting em Spring Boot/Java 21 e AI em Python/FastAPI. Consulte `ARQUITETURA_DE_SOFTWARE.md` para a visão vigente.

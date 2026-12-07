@@ -1,4 +1,10 @@
-# ETAPA 14.3 — CLINICAL SERVICE
+# ETAPA 14.3 — CLINICAL SERVICE (REFERÊNCIA CONSOLIDADA)
+
+> Este arquivo é uma referência de compatibilidade. O domínio Clinical está consolidado com Patient em [ETAPA 14 — Modelo Lógico Unificado de Dados](ETAPA_14_Modelo_Logico_Do_Banco_De_Dados.md), no serviço `backend-java/patient-clinical-service` e no PostgreSQL `patient_clinical_db`.
+>
+> Não existe `clinical_db` nem `clinical-service` separado. A fonte de verdade é `backend-java/patient-clinical-service/src/main/resources/db/migration/`. O conteúdo abaixo é histórico.
+
+## Conteúdo histórico
 
 Este documento descreve o modelo lógico do Clinical Service, que concentra a agenda médica, os atendimentos e os artefatos assistenciais.
 
@@ -126,3 +132,4 @@ Este documento descreve o modelo lógico do Clinical Service, que concentra a ag
 - `medical_records 1 -> N exam_requests`
 - `medical_records 1 -> N medical_record_history`
 - `patient_projections` é uma projeção local mantida por eventos do Patient Service.
+> **Atualização de arquitetura (05/12/2026):** este modelo representa o domínio Clinical, atualmente persistido no banco unificado do `patient-clinical-service` (`patient_clinical_db`). O serviço e o diretório `clinical-service` separados não existem na stack vigente.

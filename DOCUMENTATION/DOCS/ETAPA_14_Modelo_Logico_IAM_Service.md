@@ -1,4 +1,10 @@
-# ETAPA 14.1 — IAM SERVICE
+# ETAPA 14.1 — IAM SERVICE (REFERÊNCIA CONSOLIDADA)
+
+> Este arquivo é uma referência de compatibilidade. O modelo lógico vigente está consolidado em [ETAPA 14 — Modelo Lógico Unificado de Dados](ETAPA_14_Modelo_Logico_Do_Banco_De_Dados.md), na seção IAM/PostgreSQL `iam_db`.
+>
+> A fonte de verdade são as migrações Flyway de `backend-java/iam-service/src/main/resources/db/migration/`. O conteúdo abaixo é histórico e não deve ser usado para criar um schema divergente.
+
+## Conteúdo histórico
 
 Este documento descreve o modelo lógico do IAM Service, responsável por identidade, autenticação e ciclo de vida de acesso.
 
@@ -34,3 +40,4 @@ Este documento descreve o modelo lógico do IAM Service, responsável por identi
 
 - `users 1 -> N refresh_tokens`
 - Um usuário pode possuir múltiplos refresh tokens válidos ou revogados ao longo do tempo.
+> **Referência de implementação (05/12/2026):** o modelo IAM vigente está em `backend-java/iam-service`, Spring Boot/Java 21, com PostgreSQL `iam_db`, Redis, Flyway e Spring Security.
