@@ -36,6 +36,10 @@ public class RefreshToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "session_id")
+    private UserSession session;
+
     @Column(name = "token_hash", nullable = false, unique = true, length = 128)
     private String tokenHash;
 
@@ -49,10 +53,15 @@ public class RefreshToken {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public RefreshToken(User user, String tokenHash, Instant expiresAt) {
+    public RefreshToken(User user, UserSession session, String tokenHash, Instant expiresAt) {
         this.user = user;
+        this.session = session;
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;
+    }
+
+    public RefreshToken(User user, String tokenHash, Instant expiresAt) {
+        this(user, null, tokenHash, expiresAt);
     }
 
     @PrePersist

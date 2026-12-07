@@ -1,15 +1,27 @@
 import { useState } from 'react'
-import { Shield, Search, AlertTriangle, Clock, FileText } from 'lucide-react'
+import { Shield, Search, AlertTriangle, Clock, FileText, Copy, ListFilter, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { auditApi } from '@/api/services'
 import { PageHeader } from '@/components/layout/AppShell'
 import {
   Card, CardHeader, CardBody, Button, Input, Select,
   Table, Th, Td, Badge, PageLoader, EmptyState, Pagination,
-  Alert,
+  Alert, Modal,
 } from '@/components/ui'
 import { formatDateTime, getErrorMessage, cn } from '@/utils'
 import type { AuditLogEntry } from '@/types'
+
+const NIL_UUID = '00000000-0000-0000-0000-000000000000'
+
+function abbreviatedId(value: string): string {
+  return `${value.slice(0, 8)}…${value.slice(-4)}`
+}
+
+function recordLabel(value: string | null): string {
+  if (!value) return '—'
+  if (value === NIL_UUID) return 'Registro legado'
+  return abbreviatedId(value)
+}
 
 function auditErrorMessage(error: unknown, subject: string): string {
   const status = (error as { response?: { status?: number } })?.response?.status
@@ -300,16 +312,31 @@ function LogsTab() {
   const [serviceFilter, setServiceFilter] = useState('')
   const [operationFilter, setOperationFilter] = useState('')
   const [tableFilter, setTableFilter] = useState('')
+  const [userFilter, setUserFilter] = useState('')
+  const [recordFilter, setRecordFilter] = useState('')
+  const [sessionFilter, setSessionFilter] = useState('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [selectedSession, setSelectedSession] = useState<string | null>(null)
+  const [copiedSession, setCopiedSession] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['audit', 'logs', { page, service: serviceFilter, operation: operationFilter, table: tableFilter }],
+    queryKey: ['audit', 'logs', {
+      page, service: serviceFilter, operation: operationFilter, table: tableFilter,
+      user: userFilter, record: recordFilter, session: sessionFilter, fromDate, toDate,
+    }],
     queryFn: () => auditApi.logs({
       page,
       size: 50,
       service: serviceFilter || undefined,
       operation: operationFilter || undefined,
       table_name: tableFilter || undefined,
+      user_id: userFilter || undefined,
+      record_id: recordFilter || undefined,
+      session_id: sessionFilter || undefined,
+      from_date: fromDate || undefined,
+      to_date: toDate || undefined,
     }),
     staleTime: 15_000,
     refetchOnWindowFocus: false,
@@ -322,10 +349,26 @@ function LogsTab() {
         service: serviceFilter || undefined,
         operation: operationFilter || undefined,
         table_name: tableFilter || undefined,
+        user_id: userFilter || undefined,
+        record_id: recordFilter || undefined,
+        session_id: sessionFilter || undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
       })
     } catch (err) {
       setExportError(auditErrorMessage(err, 'exportação dos logs'))
     }
+  }
+
+  const copySession = async (sessionId: string) => {
+    await navigator.clipboard.writeText(sessionId)
+    setCopiedSession(sessionId)
+    window.setTimeout(() => setCopiedSession((current) => current === sessionId ? null : current), 1500)
+  }
+
+  const filterSession = (sessionId: string) => {
+    setSessionFilter(sessionId)
+    setPage(1)
   }
 
   return (
@@ -360,6 +403,41 @@ function LogsTab() {
           onChange={(e) => { setTableFilter(e.target.value); setPage(1) }}
           className="w-48"
         />
+        <Input
+          label="Usuário (ID)"
+          placeholder="UUID do usuário…"
+          value={userFilter}
+          onChange={(e) => { setUserFilter(e.target.value); setPage(1) }}
+          className="w-48"
+        />
+        <Input
+          label="Registro"
+          placeholder="UUID do registro…"
+          value={recordFilter}
+          onChange={(e) => { setRecordFilter(e.target.value); setPage(1) }}
+          className="w-48"
+        />
+        <Input
+          label="Sessão"
+          placeholder="UUID da sessão…"
+          value={sessionFilter}
+          onChange={(e) => { setSessionFilter(e.target.value); setPage(1) }}
+          className="w-52"
+        />
+        <Input
+          label="De"
+          type="date"
+          value={fromDate}
+          onChange={(e) => { setFromDate(e.target.value); setPage(1) }}
+          className="w-40"
+        />
+        <Input
+          label="Até"
+          type="date"
+          value={toDate}
+          onChange={(e) => { setToDate(e.target.value); setPage(1) }}
+          className="w-40"
+        />
         <div className="flex-1" />
         <Button variant="outline" icon={<FileText className="w-4 h-4" />} onClick={handleExport}>
           Exportar (CSV)
@@ -389,6 +467,7 @@ function LogsTab() {
                   <Th>Operação</Th>
                   <Th>Tabela</Th>
                   <Th>Registro</Th>
+                  <Th>Sessão</Th>
                   <Th>Usuário</Th>
                   <Th>IP / Máquina</Th>
                 </tr>
@@ -420,9 +499,45 @@ function LogsTab() {
                       </Badge>
                     </Td>
                     <Td>
-                      <span className="text-xs text-slate-400 font-mono">
-                        {log.record_id ? log.record_id.substring(0, 8) + '…' : '—'}
+                      <span className="text-xs text-slate-400 font-mono" title={log.record_id || undefined}>
+                        {recordLabel(log.record_id)}
                       </span>
+                    </Td>
+                    <Td>
+                      {log.session_id ? (
+                        <div className="flex items-center gap-1 whitespace-nowrap">
+                          <button
+                            type="button"
+                            title={`Visualizar sessão ${log.session_id}`}
+                            onClick={() => setSelectedSession(log.session_id)}
+                            className="text-xs text-brand-300 hover:text-brand-200 font-mono underline decoration-dotted underline-offset-4"
+                          >
+                            {abbreviatedId(log.session_id)}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Copiar identificador da sessão"
+                            title="Copiar identificador completo"
+                            onClick={() => copySession(log.session_id!)}
+                            className="p-1 text-slate-500 hover:text-brand-300 rounded"
+                          >
+                            {copiedSession === log.session_id
+                              ? <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Filtrar por esta sessão"
+                            title="Exibir todas as atividades desta sessão"
+                            onClick={() => filterSession(log.session_id!)}
+                            className="p-1 text-slate-500 hover:text-brand-300 rounded"
+                          >
+                            <ListFilter className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500">Sessão não identificada</span>
+                      )}
                     </Td>
                     <Td>
                       <span className="text-xs text-slate-400">
@@ -442,6 +557,91 @@ function LogsTab() {
           <Pagination page={page} total={data.total} size={50} onChange={setPage} />
         </>
       )}
+      <SessionDetailsModal
+        sessionId={selectedSession}
+        onClose={() => setSelectedSession(null)}
+        onFilter={filterSession}
+        onCopy={copySession}
+      />
+    </div>
+  )
+}
+
+function SessionDetailsModal({
+  sessionId, onClose, onFilter, onCopy,
+}: {
+  sessionId: string | null
+  onClose: () => void
+  onFilter: (sessionId: string) => void
+  onCopy: (sessionId: string) => void
+}) {
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ['audit', 'session', sessionId],
+    queryFn: () => auditApi.session(sessionId!),
+    enabled: !!sessionId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  })
+
+  const statusLabels: Record<string, string> = {
+    ACTIVE: 'Ativa', ENDED: 'Encerrada', EXPIRED: 'Expirada', REVOKED: 'Revogada',
+  }
+
+  return (
+    <Modal open={!!sessionId} onClose={onClose} title="Detalhes da sessão" size="xl" footer={sessionId && (
+      <>
+        <Button variant="outline" size="sm" icon={<Copy className="w-4 h-4" />} onClick={() => onCopy(sessionId)}>
+          Copiar ID
+        </Button>
+        <Button size="sm" icon={<ListFilter className="w-4 h-4" />} onClick={() => { onFilter(sessionId); onClose() }}>
+          Filtrar atividades
+        </Button>
+      </>
+    )}>
+      {isLoading ? <PageLoader /> : isError ? (
+        <Alert variant="error">{auditErrorMessage(error, 'detalhes da sessão')}</Alert>
+      ) : data ? (
+        <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <SessionField label="Sessão" value={data.id} mono />
+            <SessionField label="Status" value={statusLabels[data.status] || data.status} />
+            <SessionField label="Usuário" value={`${data.user_name} (${data.user_email})`} />
+            <SessionField label="Início" value={formatDateTime(data.started_at)} />
+            <SessionField label="Última atividade" value={formatDateTime(data.last_activity_at)} />
+            <SessionField label="Encerramento" value={data.ended_at ? formatDateTime(data.ended_at) : '—'} />
+            <SessionField label="Expiração" value={formatDateTime(data.expires_at)} />
+            <SessionField label="IP" value={data.ip_address || '—'} mono />
+            <SessionField label="Operações" value={String(data.operation_count)} />
+            <SessionField label="Serviços acessados" value={data.services.map(s => SERVICE_LABELS[s] || s).join(', ') || '—'} />
+            <SessionField label="Motivo do encerramento" value={data.closure_reason || '—'} />
+            <SessionField label="User-Agent" value={data.user_agent || '—'} />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-200 mb-3">Histórico de atividades</h3>
+            <div className="space-y-2">
+              {[...data.activities].reverse().map((activity) => (
+                <div key={activity.id} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs">
+                  <span className="text-slate-500 whitespace-nowrap">{formatDateTime(activity.timestamp)}</span>
+                  <Badge className={OPERATION_COLORS[activity.operation] || 'bg-slate-700/40'}>
+                    {OPERATION_LABELS[activity.operation] || activity.operation}
+                  </Badge>
+                  <span className="text-slate-300">{tableLabel(activity.table_name)}</span>
+                  <span className="font-mono text-slate-500">{recordLabel(activity.record_id)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </Modal>
+  )
+}
+
+function SessionField({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3 min-w-0">
+      <div className="text-slate-500 mb-1">{label}</div>
+      <div className={cn('text-slate-300 break-words', mono && 'font-mono')}>{value}</div>
     </div>
   )
 }

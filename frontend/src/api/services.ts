@@ -256,7 +256,8 @@ export const reportsApi = {
 export const auditApi = {
   logs: (params?: {
     service?: string; table_name?: string; operation?: string;
-    user_id?: string; from_date?: string; to_date?: string;
+    user_id?: string; record_id?: string; session_id?: string;
+    from_date?: string; to_date?: string;
     page?: number; size?: number;
   }) => api.get<AuditLogPage>(
     '/audit/logs', { params }
@@ -264,6 +265,8 @@ export const auditApi = {
 
   exportLogs: async (params?: {
     service?: string; table_name?: string; operation?: string;
+    user_id?: string; record_id?: string; session_id?: string;
+    from_date?: string; to_date?: string;
   }) => {
     const response = await api.get('/audit/export', { params, responseType: 'blob' })
     const url = window.URL.createObjectURL(new Blob([response.data]))
@@ -281,4 +284,7 @@ export const auditApi = {
 
   suspicious: () =>
     api.get<SuspiciousAuditActivity>('/audit/suspicious').then(r => r.data),
+
+  session: (sessionId: string) =>
+    api.get<import('@/types').AuditSessionDetails>(`/audit/sessions/${encodeURIComponent(sessionId)}`).then(r => r.data),
 }

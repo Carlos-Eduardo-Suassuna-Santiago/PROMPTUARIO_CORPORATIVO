@@ -14,6 +14,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.BeforeEach;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.containers.GenericContainer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import java.util.UUID;
 
 abstract class GatewayIntegrationTestSupport {
 
@@ -25,6 +28,9 @@ abstract class GatewayIntegrationTestSupport {
     private static final GenericContainer<?> REDIS = new GenericContainer<>(
             DockerImageName.parse("redis:7-alpine"))
             .withExposedPorts(6379);
+
+    @Autowired
+    private ReactiveStringRedisTemplate redisTemplate;
 
     static {
         REDIS.start();
@@ -58,10 +64,13 @@ abstract class GatewayIntegrationTestSupport {
 
     protected String signedToken(String userId, String role) {
         try {
+            String sessionId = UUID.randomUUID().toString();
+            redisTemplate.opsForValue().set("session:active:" + sessionId, userId).block();
             com.nimbusds.jwt.JWTClaimsSet claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
                     .subject(userId)
                     .claim("role", role)
                     .claim("email", userId + "@example.test")
+                    .claim("sid", sessionId)
                     .issueTime(Date.from(Instant.now()))
                     .expirationTime(Date.from(Instant.now().plusSeconds(600)))
                     .build();

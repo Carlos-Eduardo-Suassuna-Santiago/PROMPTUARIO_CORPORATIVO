@@ -2,6 +2,8 @@ package br.edu.ifrn.promptuario.iam;
 
 import br.edu.ifrn.promptuario.iam.messaging.IamEventPublisher;
 import br.edu.ifrn.promptuario.iam.repository.UserRepository;
+import br.edu.ifrn.promptuario.iam.repository.UserSessionRepository;
+import br.edu.ifrn.promptuario.iam.model.SessionStatus;
 import br.edu.ifrn.promptuario.iam.security.JwtTokenProvider;
 import br.edu.ifrn.promptuario.iam.service.TokenBlacklistService;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.UUID;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -36,6 +40,8 @@ class AuthIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private JwtTokenProvider jwtTokenProvider;
     @Autowired private TokenBlacklistService tokenBlacklistService;
+    @Autowired private UserSessionRepository sessionRepository;
+    @Autowired private ObjectMapper objectMapper;
     @MockBean private IamEventPublisher eventPublisher;
 
     @DynamicPropertySource
@@ -51,6 +57,40 @@ class AuthIntegrationTest {
     void authenticatesSeedAdministratorAndReturnsValidJwt() throws Exception {
         String accessToken = login("admin@promptuario.health", "Admin@12345");
         assertThat(jwtTokenProvider.validateToken(accessToken)).isTrue();
+    }
+
+    @Test
+    void createsDistinctPersistentSessionsAndPreservesSessionOnRefresh() throws Exception {
+        JsonNode firstLogin = loginResponse("admin@promptuario.health", "Admin@12345");
+        JsonNode secondLogin = loginResponse("admin@promptuario.health", "Admin@12345");
+        String firstSession = firstLogin.path("session_id").asText();
+        String secondSession = secondLogin.path("session_id").asText();
+
+        assertThat(firstSession).isNotBlank().isNotEqualTo(secondSession);
+        assertThat(sessionRepository.findById(firstSession)).isPresent();
+        assertThat(sessionRepository.findById(secondSession)).isPresent();
+
+        String refreshedBody = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refresh_token\":\"" + firstLogin.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode refreshed = objectMapper.readTree(refreshedBody);
+        assertThat(refreshed.path("session_id").asText()).isEqualTo(firstSession);
+        assertThat(jwtTokenProvider.extractSessionId(refreshed.path("access_token").asText())).isEqualTo(firstSession);
+    }
+
+    @Test
+    void logoutEndsSessionWithoutDeletingItsHistory() throws Exception {
+        JsonNode tokens = loginResponse("admin@promptuario.health", "Admin@12345");
+        String sessionId = tokens.path("session_id").asText();
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header("Authorization", "Bearer " + tokens.path("access_token").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refresh_token\":\"" + tokens.path("refresh_token").asText() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(sessionRepository.findById(sessionId).orElseThrow().getStatus()).isEqualTo(SessionStatus.ENDED);
     }
 
     @Test
@@ -104,10 +144,14 @@ class AuthIntegrationTest {
     }
 
     private String login(String email, String password) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        return loginResponse(email, password).path("access_token").asText();
+    }
+
+    private JsonNode loginResponse(String email, String password) throws Exception {
+        String body = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()
-                .replaceAll(".*\\\"access_token\\\":\\\"([^\\\"]+)\\\".*", "$1");
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body);
     }
 
     private String patientEmail() { return "patient-" + UUID.randomUUID() + "@promptuario.health"; }

@@ -4,6 +4,7 @@ import br.edu.ifrn.promptuario.iam.security.JwtAuthenticationFilter;
 import br.edu.ifrn.promptuario.iam.security.JwtTokenProvider;
 import br.edu.ifrn.promptuario.iam.security.SecurityErrorResponder;
 import br.edu.ifrn.promptuario.iam.service.TokenBlacklistService;
+import br.edu.ifrn.promptuario.iam.service.SessionService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -32,9 +33,10 @@ public class SecurityConfig {
     public JwtAuthenticationFilter jwtAuthenticationFilter(
             JwtTokenProvider jwtTokenProvider,
             TokenBlacklistService tokenBlacklistService,
-            SecurityErrorResponder errorResponder
+            SecurityErrorResponder errorResponder,
+            SessionService sessionService
     ) {
-        return new JwtAuthenticationFilter(jwtTokenProvider, tokenBlacklistService, errorResponder);
+        return new JwtAuthenticationFilter(jwtTokenProvider, tokenBlacklistService, errorResponder, sessionService);
     }
 
     @Bean

@@ -42,6 +42,10 @@ public class JwtTokenProvider {
     }
 
     public String generateAccessToken(User user) {
+        return generateAccessToken(user, UUID.randomUUID().toString());
+    }
+
+    public String generateAccessToken(User user, String sessionId) {
         Instant now = Instant.now();
         Instant expiration = now.plus(jwtProperties.getAccessTokenExpirationMinutes(), ChronoUnit.MINUTES);
 
@@ -50,6 +54,8 @@ public class JwtTokenProvider {
                 .claim("role", user.getRole().name())
                 .claim("email", user.getEmail())
                 .claim("type", ACCESS_TOKEN_TYPE)
+                .claim("sid", sessionId)
+                .jwtID(UUID.randomUUID().toString())
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(expiration))
                 .build();
@@ -58,12 +64,17 @@ public class JwtTokenProvider {
     }
 
     public String generateRefreshToken(User user) {
+        return generateRefreshToken(user, UUID.randomUUID().toString());
+    }
+
+    public String generateRefreshToken(User user, String sessionId) {
         Instant now = Instant.now();
         Instant expiration = now.plus(jwtProperties.getRefreshTokenExpirationDays(), ChronoUnit.DAYS);
 
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject(user.getId())
                 .claim("type", REFRESH_TOKEN_TYPE)
+                .claim("sid", sessionId)
                 .jwtID(UUID.randomUUID().toString())
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(expiration))
@@ -91,6 +102,14 @@ public class JwtTokenProvider {
             return claims(token).getStringClaim("role");
         } catch (ParseException ex) {
             throw new IllegalArgumentException("Claim role inválida", ex);
+        }
+    }
+
+    public String extractSessionId(String token) {
+        try {
+            return claims(token).getStringClaim("sid");
+        } catch (ParseException ex) {
+            throw new IllegalArgumentException("Claim sid inválida", ex);
         }
     }
 

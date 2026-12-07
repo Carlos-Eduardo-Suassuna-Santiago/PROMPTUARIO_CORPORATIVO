@@ -6,6 +6,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.Map;
 
@@ -24,10 +25,22 @@ public class AuditRequestInterceptor implements HandlerInterceptor {
         if (authentication == null || !authentication.isAuthenticated()
                 || "anonymousUser".equals(authentication.getName())) return;
         try {
-            auditService.record(path, "HTTP_" + request.getMethod(), null, authentication.getName(),
+            auditService.record(path, "HTTP_" + request.getMethod(), resolveRecordId(request), authentication.getName(),
                     null, Map.of("status", response.getStatus()));
         } catch (RuntimeException ignored) {
             // Auditoria nunca deve alterar a resposta da operação original.
         }
+    }
+
+    private static String resolveRecordId(HttpServletRequest request) {
+        Object attribute = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        if (attribute instanceof Map<?, ?> variables && !variables.isEmpty()) {
+            String resolved = null;
+            for (Object value : variables.values()) {
+                if (value != null && !value.toString().isBlank()) resolved = value.toString();
+            }
+            return resolved;
+        }
+        return null;
     }
 }

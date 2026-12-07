@@ -20,6 +20,7 @@ public class AuditLog {
     @Column(name = "table_name", length = 100, nullable = false) private String tableName;
     @Column(length = 30, nullable = false) private String operation;
     @Column(name = "record_id", length = 36) private String recordId;
+    @Column(name = "session_id", length = 36) private String sessionId;
     @Column(name = "user_id", length = 36) private String userId;
     @Column(name = "user_role", length = 20) private String userRole;
     @Column(name = "user_email", length = 255) private String userEmail;
@@ -31,12 +32,13 @@ public class AuditLog {
     @Column(name = "timestamp", nullable = false) private Instant timestamp = Instant.now();
 
     protected AuditLog() { }
-    public AuditLog(String tableName, String operation, String recordId, String userId,
+    public AuditLog(String tableName, String operation, String recordId, String sessionId, String userId,
                     String userRole, String userEmail, Map<String, Object> oldValues,
                     Map<String, Object> newValues, String ipAddress, String requestId,
                     String correlationId) {
         this.serviceName = "iam-service"; this.tableName = tableName; this.operation = operation;
-        this.recordId = recordId; this.userId = userId; this.userRole = userRole; this.userEmail = userEmail;
+        this.recordId = recordId; this.sessionId = sessionId; this.userId = userId;
+        this.userRole = userRole; this.userEmail = userEmail;
         this.oldValues = oldValues; this.newValues = newValues; this.ipAddress = ipAddress;
         this.requestId = requestId; this.correlationId = correlationId;
     }

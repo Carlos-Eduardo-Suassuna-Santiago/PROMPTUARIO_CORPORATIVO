@@ -18,6 +18,7 @@
 - [2026-11-25 — Fase O0: Baseline de Observabilidade](#2026-11-25)
 - [2026-11-25 — Fase O1: Regras de Alerta e Dashboard Grafana — Entrada mais recente](#2026-11-25--fase-o1-atualização-de-scrape-alertas-e-dashboard-grafana)
 - [2026-12-05 — Implementação do Módulo de Auditoria](#2026-12-05)
+- [2026-12-05 — Rastreabilidade Persistente de Sessões](#2026-12-05--rastreabilidade-persistente-de-sessões)
 
 ---
 
@@ -1610,6 +1611,90 @@ O projeto avançou na estabilização operacional e na validação automatizada:
 ### 📝 Resumo do Dia
 
 O módulo de Auditoria foi portado para o `reporting-service` Java e integrado às fontes reais de auditoria do IAM e do serviço clínico. A entrega eliminou o `404`, corrigiu o comportamento de repetição de requisições no frontend, adicionou respostas contextualizadas, exportação segura, validação JWT e autorização exclusiva para administradores. A solução foi validada em runtime através do Gateway e por testes unitários e E2E. Permanece como débito técnico independente a correção do mock de persistência em `auth.store.test.ts`.
+
+---
+
+## 2026-12-05 — Rastreabilidade Persistente de Sessões
+
+### 📋 Implementação Proposta
+
+- Investigar por que a coluna `Registro` dos logs apresentava identificadores iniciados por zeros ou valores ausentes.
+- Criar um identificador de sessão único, persistente e seguro para cada login autenticado.
+- Propagar o contexto da sessão entre IAM, Gateway, serviço clínico, Reporting e frontend sem confiar em valores arbitrários enviados pelo cliente.
+- Diferenciar corretamente `audit_id`, `session_id`, `user_id`, `record_id`, `request_id`, `correlation_id` e `jti`.
+- Adicionar filtros, detalhes de sessão e exportação CSV completa à página administrativa de Auditoria.
+
+---
+
+### ✅ O que foi Implementado
+
+- **Diagnóstico da causa-raiz**:
+  - O interceptor do IAM utilizava o usuário autenticado como recurso afetado em eventos HTTP genéricos. Como o administrador seed possui o ID real `00000000-0000-0000-0000-000000000001`, sua forma abreviada parecia um UUID nulo e era exibida em operações nas quais não representava o registro afetado.
+  - O interceptor clínico preenchia `record_id` com `null` inclusive em rotas individuais contendo `{id}`.
+  - Não existiam entidade persistente de sessão, claim JWT `sid` ou associação entre sessão e eventos de auditoria.
+- **Gerenciamento persistente de sessões no IAM**:
+  - Criadas as entidades `UserSession` e `SessionStatus`, o repositório `UserSessionRepository` e o serviço `SessionService`.
+  - Cada login bem-sucedido gera no backend um UUID próprio, vinculado ao usuário, IP, User-Agent, início, última atividade, expiração, encerramento, status, motivo e organização opcional.
+  - Implementados os estados `ACTIVE`, `ENDED`, `EXPIRED` e `REVOKED`, com varredura agendada para persistir a expiração mesmo sem nova requisição.
+  - Logout encerra somente a sessão corrente; troca/reset de senha e desativação do usuário revogam todas as sessões ativas sem apagar o histórico.
+  - As sessões ativas são mantidas no Redis com TTL alinhado à expiração do refresh token.
+- **JWT e propagação segura**:
+  - Adicionada a claim assinada `sid` aos tokens de acesso e refresh, mantendo `jti` como identificador individual do token.
+  - A renovação legítima preserva o mesmo `session_id`; logins simultâneos geram sessões diferentes.
+  - O Gateway verifica no Redis se a sessão assinada está ativa e pertence ao usuário do token.
+  - Cabeçalhos de identidade e `X-Session-Id` enviados pelo cliente são sobrescritos pelo Gateway com valores validados do JWT.
+- **Auditoria e identificação dos registros**:
+  - IAM e Patient-Clinical passaram a armazenar `session_id` em cada novo evento autenticado.
+  - Rotas individuais extraem o identificador real da entidade; `/users/me` usa o usuário autenticado e listagens mantêm `record_id` nulo.
+  - Inserções e atualizações de pacientes, consultas e prontuários utilizam o ID persistido da entidade afetada.
+  - Login, refresh e logout são auditados com o identificador da sessão, preservando a separação entre sessão e recurso de negócio.
+  - UUID nulo deixou de ser utilizado como preenchimento artificial; dados históricos sem evidência confiável não receberam backfill inventado.
+- **Banco de dados e migrations**:
+  - Criada `V4__add_user_sessions_and_audit_session_id.sql` no IAM, contendo `user_sessions`, relacionamentos com refresh tokens e logs, constraints e índices.
+  - Criada `V3__add_audit_session_id.sql` no Patient-Clinical, adicionando a associação lógica da sessão e índices de pesquisa.
+  - As colunas novas são anuláveis para preservar integralmente os registros históricos.
+- **Reporting e CSV**:
+  - Adicionados filtros por `record_id` e `session_id` e o endpoint `GET /api/v1/audit/sessions/{sessionId}`.
+  - A consulta de sessão agrega atividades dos bancos IAM e clínico e retorna usuário, ciclo de vida, IP, User-Agent, serviços acessados, quantidade de operações e histórico.
+  - O CSV passou a exportar IDs completos do evento, registro, sessão e usuário, além de data, serviço, operação, tabela, identificação, IP, request e correlation IDs.
+  - Mantida a proteção contra injeção de fórmulas e adicionada auditoria da própria operação `AUDIT_EXPORT`.
+- **Frontend**:
+  - A tabela passou a seguir a ordem `Data/Hora | Serviço | Operação | Tabela | Registro | Sessão | Usuário | IP/Máquina`.
+  - A coluna `Sessão` possui UUID abreviado, tooltip, cópia, filtro rápido e abertura do modal de detalhes.
+  - Adicionados filtros por usuário, registro, sessão e período, respeitados também pela exportação.
+  - O modal apresenta ciclo de vida, status, IP, User-Agent, serviços e histórico cronológico responsivo.
+  - Registros antigos são apresentados como `Sessão não identificada` e UUID nulo legado como `Registro legado`.
+- Implementação registrada no commit `d6069dc` (`feat(audit): implementa rastreamento persistente de sessões`), na branch `develop`.
+
+---
+
+### ❌ O que deu Erro
+
+- O Java instalado diretamente no host não suportava `--release 21`; as suítes Java foram executadas em contêineres Maven com Java 21.
+- O `TestRestTemplate` padrão utiliza `HttpURLConnection`, que não aceita `PATCH`. O teste clínico foi corrigido para usar `JdkClientHttpRequestFactory`.
+- Uma execução E2E em uma origem temporária na porta `3002` foi bloqueada corretamente pela política CORS. A validação final foi repetida na origem autorizada `http://127.0.0.1:3000`.
+- O worker de PDF produziu mensagens esperadas de erro durante o cenário de DLQ com bucket ausente; o comportamento faz parte do teste de resiliência e a suíte terminou sem falhas.
+
+---
+
+### 🟢 O que Funcionou
+
+- IAM: 21 testes aprovados, incluindo sessões distintas, preservação do `sid` no refresh, logout e rejeição após encerramento.
+- Gateway: 31 testes aprovados, incluindo validação da sessão no Redis e substituição de cabeçalho falsificado.
+- Patient-Clinical: 15 testes aprovados, incluindo IDs reais de paciente, consulta e prontuário associados à sessão correta.
+- Reporting: 3 testes aprovados; frontend: 10 testes direcionados aprovados.
+- Type-check, ESLint e build de produção do frontend concluídos com sucesso.
+- Playwright E2E aprovado, cobrindo reload com o mesmo `sid`, três abas, modal, filtro por sessão e logout.
+- IAM, Gateway, Patient-Clinical e Reporting permaneceram `healthy` após rebuild.
+- Migrations IAM V4 e Patient-Clinical V3 aplicadas com sucesso nos bancos locais.
+- Consultas finais confirmaram zero sessões de teste ativas e zero logs com UUID nulo artificial.
+- `git diff --check` concluído sem erros de whitespace.
+
+---
+
+### 📝 Resumo do Dia
+
+Foi concluída a rastreabilidade persistente de sessões autenticadas no PROMPTUÁRIO EHR. O sistema agora cria uma sessão única no login, mantém o mesmo identificador durante refreshes legítimos, diferencia sessões simultâneas, propaga o contexto assinado pelo Gateway e encerra ou revoga a sessão conforme seu ciclo de vida. Os eventos de auditoria passaram a distinguir corretamente usuário, sessão e registro afetado, enquanto o módulo administrativo recebeu filtros, detalhes e exportação completa. O histórico anterior foi preservado sem associações artificiais. Como limitação preexistente, o serviço de IA recebe o `sid` assinado pelo Gateway, mas sua persistência própria de auditoria em MongoDB continua desabilitada e ainda não participa do agregador central.
 
 ---
 

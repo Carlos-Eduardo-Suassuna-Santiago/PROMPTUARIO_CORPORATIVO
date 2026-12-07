@@ -27,8 +27,9 @@ public class AuditService {
                 ? token : null;
 
         String resolvedUserId = firstNonBlank(userId, claim(jwt, "user_id"), claim(jwt, "sub"));
+        String sessionId = claim(jwt, "sid");
         AuditLog log = AuditLog.create("patient-clinical-service", tableName, operation,
-                recordId, resolvedUserId, oldValues, newValues);
+                validRecordId(recordId), sessionId, resolvedUserId, oldValues, newValues);
         log.setUserEmail(firstNonBlank(claim(jwt, "email"), claim(jwt, "preferred_username")));
         log.setUserRole(firstNonBlank(claim(jwt, "role"), claim(jwt, "roles")));
         log.setIpAddress(requestIp());
@@ -48,6 +49,10 @@ public class AuditService {
             if (value != null && !value.isBlank()) return value;
         }
         return null;
+    }
+
+    private static String validRecordId(String recordId) {
+        return "00000000-0000-0000-0000-000000000000".equals(recordId) ? null : recordId;
     }
 
     private static String requestHeader(String name) {

@@ -113,7 +113,7 @@ public class OAuthService {
             throw new ForbiddenException("Usuário inativo");
         }
         TokenResponseDTO tokens = authService.issueTokenPair(user);
-        auditService.record("users", "AUTH_LOGIN_OAUTH", user, null,
+        auditService.recordSessionEvent("AUTH_LOGIN_OAUTH", tokens.sessionId(), user,
                 java.util.Map.of("provider", GOOGLE_PROVIDER, "success", true));
         return tokens;
     }
@@ -131,6 +131,7 @@ public class OAuthService {
         return UriComponentsBuilder.fromUriString(frontendCallbackUrl)
                 .queryParam("access_token", tokens.accessToken())
                 .queryParam("refresh_token", tokens.refreshToken())
+                .queryParam("session_id", tokens.sessionId())
                 .build()
                 .encode()
                 .toUri();
