@@ -1,4 +1,39 @@
-# ETAPA 5 — CLINICAL SERVICE (FASTAPI)
+# ETAPA 5 — CLINICAL DOMAIN (PATIENT-CLINICAL SERVICE / SPRING BOOT)
+
+> **Implementação vigente:** o domínio Clinical está unificado em `backend-java/patient-clinical-service`, com Spring Boot/Java 21, PostgreSQL `patient_clinical_db`, Flyway, JPA, RabbitMQ e MinIO. Não existe `clinical-service` separado nem porta `8003`.
+>
+> As seções FastAPI abaixo são históricas. Para estrutura, rotas, entidades, listeners e configuração, prevalecem o código, `pom.xml`, `application.yml`, migrações e `backend-java/docker-compose.yml`.
+
+## Documento unificado vigente
+
+Esta etapa não representa mais um serviço independente. O domínio Clinical foi incorporado ao mesmo módulo Spring Boot do domínio Patient:
+
+```text
+backend-java/patient-clinical-service/
+├── modules/patient/
+└── modules/clinical/
+```
+
+O serviço escuta na porta `8000` dentro do container e é publicado como `8002:8000` no `backend-java/docker-compose.yml`. Ele usa Java 21, Spring Boot 3.3.4, Spring Web, JPA, PostgreSQL, Flyway, Spring Security/JWT, RabbitMQ, MinIO/S3, geração de PDF e Actuator/Prometheus.
+
+Não existe `clinical-service` separado, banco Clinical independente, container Clinical, porta `8003`, aplicação FastAPI, Uvicorn ou worker Celery para este domínio.
+
+### Fonte canônica
+
+A documentação completa e vigente do módulo unificado está em [ETAPA 4 — Patient Domain / Patient-Clinical Service](ETAPA_4_Patient_Service_Fastapi_Clean_Architecture.md). Ela contém:
+
+- estrutura real de `modules/patient`, `modules/clinical` e `shared`;
+- controllers e rotas de pacientes, agenda, consultas, prontuários, prescrições, exames e atestados;
+- entidades, DTOs, repositórios e serviços implementados;
+- migrações Flyway `V1__init_patient_clinical_schema.sql` e `V2__complete_appointment_when_record_created.sql`;
+- eventos RabbitMQ e workers internos Spring AMQP para PDFs;
+- configuração de PostgreSQL, MinIO, JWT, RabbitMQ, Actuator e testes Testcontainers;
+- comandos Maven e execução pelo Docker Compose.
+
+Em caso de divergência, a referência de implementação é `backend-java/patient-clinical-service/`, seguida pelo documento unificado da Etapa 4. O conteúdo FastAPI abaixo é mantido somente para rastreabilidade histórica.
+
+## Conteúdo histórico — planejamento Clinical separado
+
 
 # 1. OBJETIVO
 
@@ -367,3 +402,4 @@ class AuditLog(Base):
     timestamp = Column(DateTime(timezone=True), server_default=func.now())
     metadata = Column(JSON, nullable=True)
 ```
+> **Atualização de arquitetura (05/12/2026):** Clinical foi unificado com Patient em `backend-java/patient-clinical-service:8002`. Não existe serviço Clinical separado na porta `8003`; os exemplos FastAPI deste documento são históricos.

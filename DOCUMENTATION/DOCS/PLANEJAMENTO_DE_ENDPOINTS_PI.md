@@ -295,3 +295,4 @@ Serviço de relatórios e métricas operacionais.
 ## 10. Observação Final
 
 Este documento serve como referência de planejamento de endpoints do PI do sistema e pode ser usado como base para validação de escopo, API design, testes manuais e automação de smoke tests.
+> **Atualização de arquitetura (05/12/2026):** os endpoints de Patient e Clinical são roteados para o serviço unificado `patient-clinical-service`. A referência operacional atual é `backend-java/gateway/src/main/resources/application.yml`; não existe backend separado na porta `8003`.
