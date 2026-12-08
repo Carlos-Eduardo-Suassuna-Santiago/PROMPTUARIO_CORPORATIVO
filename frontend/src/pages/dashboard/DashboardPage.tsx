@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Calendar, FileText, TrendingUp,
   Activity, Clock, ArrowRight,
@@ -6,9 +6,10 @@ import {
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip,
-  ResponsiveContainer, BarChart, Bar, CartesianGrid, Text,
+  ResponsiveContainer, BarChart, Bar, CartesianGrid,
 } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
+import type { DashboardSummary } from '@/types'
 import { useAuthStore, useIsPatient } from '@/store/auth.store'
 import { useDashboardSummary, useDashboardPatientAppointments, useConfirmAppointment, useAppointmentProfessionals } from '@/hooks'
 import { PageHeader } from '@/components/layout/AppShell'
@@ -77,13 +78,89 @@ function DashboardError({ message, retry }: { message: string; retry: () => void
   )
 }
 
+function SpecialtyChart({ specialties }: { specialties: DashboardSummary['specialties'] }) {
+  const labelsRef = useRef<HTMLDivElement>(null)
+  const [labelSize, setLabelSize] = useState({ width: 0, height: 0 })
+  const labelGap = 8
+
+  useLayoutEffect(() => {
+    const labels = labelsRef.current
+    if (!labels) return
+
+    const measureLabels = () => {
+      const bounds = labels.getBoundingClientRect()
+      const width = Math.ceil(bounds.width)
+      const height = Math.ceil(bounds.height)
+      setLabelSize(previous => previous.width === width && previous.height === height
+        ? previous
+        : { width, height })
+    }
+
+    measureLabels()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureLabels)
+    observer.observe(labels)
+    return () => observer.disconnect()
+  }, [])
+
+  const rowHeight = Math.max(28, labelSize.height + 8)
+
+  return (
+    <div className="relative text-left text-xs leading-4 text-slate-400 [overflow-wrap:anywhere]">
+      {/* Measure the widest label and the tallest wrapped label in one grid cell. */}
+      <div
+        ref={labelsRef}
+        aria-hidden="true"
+        className="invisible absolute left-0 top-0 grid w-max max-w-[min(38%,8rem)] xl:max-w-[min(32%,8rem)]"
+      >
+        {specialties.map(({ name }) => (
+          <span key={name} className="col-start-1 row-start-1">{name}</span>
+        ))}
+      </div>
+      <ResponsiveContainer width="100%" height={Math.max(180, specialties.length * rowHeight + 40)}>
+        <BarChart data={specialties} layout="vertical" margin={{ top: 5, right: 8, bottom: 5, left: 0 }}>
+          <XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+          <YAxis
+            type="category"
+            dataKey="name"
+            axisLine={false}
+            tickLine={false}
+            tickSize={0}
+            tickMargin={labelGap}
+            interval={0}
+            width={labelSize.width + labelGap}
+            tick={({ x, y, payload, className }) => (
+              <foreignObject
+                x={Number(x) - labelSize.width}
+                y={Number(y) - labelSize.height / 2}
+                width={labelSize.width}
+                height={labelSize.height}
+                className={className}
+              >
+                <div className="flex h-full items-center"><span>{payload.value}</span></div>
+              </foreignObject>
+            )}
+          />
+          <Tooltip content={<CustomTooltip />} cursor={false} />
+          <Bar
+            dataKey="value"
+            name="consultas"
+            fill={CHART_COLORS.brand}
+            radius={[0, 4, 4, 0]}
+            barSize={22}
+            activeBar={{ fillOpacity: 0.85 }}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
 // Admin / Doctor dashboard
 function AdminDoctorDashboard() {
   const { role } = useAuthStore()
   const { data, isLoading, isError, refetch } = useDashboardSummary()
   const confirmMutation = useConfirmAppointment()
-  const [specialtyChartWidth, setSpecialtyChartWidth] = useState(360)
-  const specialtyAxisWidth = Math.min(160, Math.floor(specialtyChartWidth * 0.42))
   const summary = isError ? undefined : data
   const professionalIds = [...new Set(summary?.upcoming_appointments.map(appointment => appointment.doctor_id))].sort()
   const { data: professionals, isLoading: professionalsLoading } = useAppointmentProfessionals(professionalIds)
@@ -171,56 +248,16 @@ function AdminDoctorDashboard() {
         </Card>
 
         {/* Specialty breakdown */}
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div>
               <h3 className="text-sm font-semibold text-slate-200">Por especialidade</h3>
               <p className="text-xs text-slate-500 mt-0.5">Últimos 30 dias</p>
             </div>
           </CardHeader>
-          <CardBody className="pt-2">
+          <CardBody className="px-4 pt-2">
             {isLoading ? <DashboardLoading className="h-[180px]" /> : summary?.specialties.length ? (
-              <ResponsiveContainer
-                width="100%"
-                height={Math.max(180, summary.specialties.length * 28 + 40)}
-                onResize={setSpecialtyChartWidth}
-              >
-                <BarChart data={summary.specialties} layout="vertical">
-                  <XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    axisLine={false}
-                    tickLine={false}
-                    interval={0}
-                    width={specialtyAxisWidth}
-                    tick={({ x, y, payload, className }) => (
-                      <Text
-                        x={x}
-                        y={y}
-                        className={className}
-                        textAnchor="end"
-                        verticalAnchor="middle"
-                        width={specialtyAxisWidth - 10}
-                        maxLines={1}
-                        fill="#64748b"
-                        style={{ fontSize: '11px' }}
-                      >
-                        {payload.value}
-                      </Text>
-                    )}
-                  />
-                  <Tooltip content={<CustomTooltip />} cursor={false} />
-                  <Bar
-                    dataKey="value"
-                    name="consultas"
-                    fill={CHART_COLORS.brand}
-                    radius={[0, 4, 4, 0]}
-                    barSize={22}
-                    activeBar={{ fillOpacity: 0.85 }}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <SpecialtyChart specialties={summary.specialties} />
             ) : (
               <div className="h-[180px] flex items-center justify-center text-sm text-slate-500">
                 {summary && 'Nenhuma consulta no período'}
