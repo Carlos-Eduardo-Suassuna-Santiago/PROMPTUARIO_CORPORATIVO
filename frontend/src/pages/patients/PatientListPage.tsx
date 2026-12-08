@@ -5,8 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { UserRound, Search, Plus, Eye, ChevronRight } from 'lucide-react'
-import { usePatients, keys } from '@/hooks'
-import { usersApi, patientsApi } from '@/api/services'
+import { usePatients, useCreatePatient } from '@/hooks'
+import { usersApi } from '@/api/services'
 import { PageHeader } from '@/components/layout/AppShell'
 import {
   Card, CardHeader, CardBody, Button, Input, Select, Modal,
@@ -46,7 +46,7 @@ function CreatePatientModal({
 }) {
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
-  const queryClient = useQueryClient()
+  const createPatient = useCreatePatient()
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<CreateForm>({
     resolver: zodResolver(createSchema),
@@ -65,7 +65,7 @@ function CreatePatientModal({
       })
 
       // Step 2: Create patient linked to the user
-      await patientsApi.create({
+      await createPatient.mutateAsync({
         user_id: user.id,
         full_name: data.full_name,
         cpf: data.cpf || undefined,
@@ -74,9 +74,6 @@ function CreatePatientModal({
         blood_type: data.blood_type || undefined,
         phone: data.phone || undefined,
       })
-
-      // Invalidate patients list cache to refresh the table
-      queryClient.invalidateQueries({ queryKey: keys.patients.all })
 
       reset()
       onClose()

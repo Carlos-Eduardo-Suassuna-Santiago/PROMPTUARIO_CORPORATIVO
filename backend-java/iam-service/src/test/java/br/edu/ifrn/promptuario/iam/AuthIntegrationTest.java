@@ -60,6 +60,27 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void appointmentProfessionalLookupReturnsOnlyStaffNamesToStaff() throws Exception {
+        String adminId = userRepository.findByEmailIgnoreCase("admin@promptuario.health").orElseThrow().getId();
+        String email = patientEmail();
+        register(email);
+        String patientId = userRepository.findByEmailIgnoreCase(email).orElseThrow().getId();
+        String ids = adminId + "," + patientId;
+        String path = "/api/v1/users/appointment-professionals";
+        String adminToken = login("admin@promptuario.health", "Admin@12345");
+        mockMvc.perform(get(path).param("ids", ids).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(adminId))
+                .andExpect(jsonPath("$[0].full_name").isString())
+                .andExpect(jsonPath("$[0].email").doesNotExist());
+
+        String patientToken = login(email, "SenhaSegura123");
+        mockMvc.perform(get(path).param("ids", ids).header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void createsDistinctPersistentSessionsAndPreservesSessionOnRefresh() throws Exception {
         JsonNode firstLogin = loginResponse("admin@promptuario.health", "Admin@12345");
         JsonNode secondLogin = loginResponse("admin@promptuario.health", "Admin@12345");

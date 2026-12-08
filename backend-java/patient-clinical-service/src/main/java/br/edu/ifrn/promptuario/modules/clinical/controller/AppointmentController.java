@@ -3,6 +3,7 @@ package br.edu.ifrn.promptuario.modules.clinical.controller;
 import br.edu.ifrn.promptuario.modules.clinical.dto.*;
 import br.edu.ifrn.promptuario.modules.clinical.model.*;
 import br.edu.ifrn.promptuario.modules.clinical.repository.AppointmentRepository;
+import br.edu.ifrn.promptuario.modules.clinical.service.SpecialtyCatalog;
 import br.edu.ifrn.promptuario.modules.patient.service.PatientService;
 import br.edu.ifrn.promptuario.shared.exception.BusinessException;
 import br.edu.ifrn.promptuario.shared.exception.ResourceNotFoundException;
@@ -24,7 +25,18 @@ import br.edu.ifrn.promptuario.shared.audit.AuditService;
 @Transactional
 public class AppointmentController {
     private final AppointmentRepository repository; private final PatientService patients; private final AuditService auditService;
-    public AppointmentController(AppointmentRepository repository, PatientService patients, AuditService auditService){this.repository=repository;this.patients=patients;this.auditService=auditService;}
+    private final SpecialtyCatalog specialties;
+    public AppointmentController(AppointmentRepository repository, PatientService patients, AuditService auditService,
+                                 SpecialtyCatalog specialties) {
+        this.repository = repository;
+        this.patients = patients;
+        this.auditService = auditService;
+        this.specialties = specialties;
+    }
+    @GetMapping("/specialties") @PreAuthorize("hasAnyRole('ADMIN','DOCTOR','ATTENDANT','PATIENT')")
+    public List<String> specialtyOptions() {
+        return SpecialtyNames.OPTIONS;
+    }
     @GetMapping @PreAuthorize("hasAnyRole('ADMIN','DOCTOR','ATTENDANT','PATIENT')") @Operation(summary="List appointments")
     public AppointmentListResponseDto list(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) String patientId,@RequestParam(required=false) String doctorId,@RequestParam(required=false) AppointmentStatus status,@RequestParam(required=false) Instant fromDate,@RequestParam(required=false) Instant toDate,@RequestParam(required=false) String patientName,Authentication auth){
         if (isPatient(auth)) patientId=patients.getPatientByUserId(auth.getName()).getId();
@@ -45,6 +57,7 @@ public class AppointmentController {
         } else if (patientId == null || patientId.isBlank()) throw new BusinessException("patientId é obrigatório para este perfil");
         if(repository.existsByDoctorIdAndScheduledAtAndStatusNot(dto.doctorId(),dto.scheduledAt(),AppointmentStatus.CANCELLED)) throw new BusinessException("Horário indisponível");
         Appointment a=dto.toEntity(); a.setPatient(patients.getPatientById(patientId)); a.setCreatedBy(auth.getName());
+        a.setSpecialty(specialties.nameForRegistration(dto.specialty()));
         Appointment saved=repository.save(a); auditService.record("appointments","INSERT",saved.getId(),auth.getName(),null,java.util.Map.of("status",saved.getStatus().name())); return AppointmentResponseDto.fromEntity(saved);
     }
     @GetMapping("/{id}") @PreAuthorize("hasAnyRole('ADMIN','DOCTOR','ATTENDANT','PATIENT')") public AppointmentResponseDto get(@PathVariable String id,Authentication auth){Appointment a=find(id);assertAccess(a,auth);return AppointmentResponseDto.fromEntity(a);}

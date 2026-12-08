@@ -60,6 +60,8 @@ import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -219,6 +221,37 @@ class PatientClinicalIntegrationTest {
     @AfterAll
     static void stopPythonAi() {
         NETWORK.close();
+    }
+
+    @Test
+    @Order(0)
+    void dashboardReturnsEmptyDataAndEnforcesRoles() {
+        String summaryPath = "/api/v1/dashboard/summary";
+        String patientPath = "/api/v1/dashboard/my-appointments";
+        String patientToken = token(UUID.randomUUID().toString(), "PATIENT");
+        String adminToken = token(ADMIN_ID, "ADMIN");
+
+        assertThat(http.getForEntity(summaryPath, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(get(summaryPath, patientToken).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(get(patientPath, adminToken).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var summary = get(summaryPath, adminToken);
+        assertThat(summary.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(summary.getHeaders().getCacheControl()).isEqualTo("no-store");
+        var body = summary.getBody();
+        assertThat(body.path("consultations_today").asInt(-1)).isZero();
+        assertThat(body.path("new_patients_this_month").asInt(-1)).isZero();
+        assertThat(body.path("cancellations_today").asInt(-1)).isZero();
+        assertThat(body.path("medical_records_total").asInt(-1)).isZero();
+        assertThat(body.path("consultations_growth").isNull()).isTrue();
+        assertThat(body.path("new_patients_growth").isNull()).isTrue();
+        assertThat(body.path("specialties")).isEmpty();
+        assertThat(body.path("upcoming_appointments")).isEmpty();
+        assertThat(body.path("weekly_consultations")).hasSize(7)
+                .allSatisfy(day -> assertThat(day.path("consultations").asInt(-1)).isZero());
+
+        var patient = get(patientPath, patientToken);
+        assertThat(patient.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(patient.getBody().path("items")).isEmpty();
     }
 
     @Test
@@ -427,6 +460,117 @@ class PatientClinicalIntegrationTest {
                 "medications", new Object[]{medication},
                 "instructions", "Suspender em caso de reação adversa",
                 "valid_days", 30), token(DOCTOR_ID, "DOCTOR"));
+    }
+
+    @Test
+    @Order(8)
+    void dashboardReflectsPersistenceAndAppointmentChanges() {
+        String adminToken = token(ADMIN_ID, "ADMIN");
+        String doctorToken = token(DOCTOR_ID, "DOCTOR");
+        String patientUser = UUID.randomUUID().toString();
+        String summaryPath = "/api/v1/dashboard/summary";
+        var baseline = get(summaryPath, doctorToken).getBody();
+        ZoneId zone = ZoneId.of(baseline.path("time_zone").asText());
+        LocalDate today = LocalDate.now(zone);
+        Instant startOfDay = today.atStartOfDay(zone).toInstant();
+
+        var patient = post("/api/v1/patients", Map.of(
+                "full_name", "Paciente Dashboard", "user_id", patientUser), adminToken);
+        assertCreated(patient);
+        String dashboardPatientId = patient.getBody().path("id").asText();
+        String past = createDashboardAppointment(dashboardPatientId, startOfDay, "Clínica Dashboard", adminToken);
+        String cancelled = createDashboardAppointment(
+                dashboardPatientId, Instant.now().plus(1, ChronoUnit.DAYS), "Clínica Dashboard", adminToken);
+        String later = createDashboardAppointment(
+                dashboardPatientId, Instant.now().plus(2, ChronoUnit.DAYS), "Clínica Dashboard", adminToken);
+        String sooner = createDashboardAppointment(
+                dashboardPatientId, Instant.now().plus(3, ChronoUnit.HOURS), "", adminToken);
+        assertThat(patch("/api/v1/appointments/" + sooner + "/confirm", null, doctorToken).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(patch("/api/v1/appointments/" + cancelled + "/cancel", Map.of("reason", "Teste"), adminToken)
+                .getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertCreated(post("/api/v1/records", Map.of(
+                "appointment_id", past, "patient_id", dashboardPatientId,
+                "chief_complaint", "Teste de integração"), doctorToken));
+
+        var summary = get(summaryPath, token(ADMIN_ID, "ATTENDANT"));
+        assertThat(summary.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var body = summary.getBody();
+        assertThat(body.path("new_patients_this_month").asLong()).isEqualTo(baseline.path("new_patients_this_month").asLong() + 1);
+        assertThat(body.path("medical_records_total").asLong()).isEqualTo(baseline.path("medical_records_total").asLong() + 1);
+        assertThat(body.path("cancellations_today").asLong()).isEqualTo(baseline.path("cancellations_today").asLong() + 1);
+        assertThat(body.path("consultations_today").asLong()).isGreaterThan(baseline.path("consultations_today").asLong());
+        var monday = LocalDate.parse(body.path("weekly_consultations").get(0).path("date").asText());
+        assertThat(monday.getDayOfWeek()).isEqualTo(java.time.DayOfWeek.MONDAY);
+        assertThat(body.path("weekly_consultations").get(6).path("date").asText()).isEqualTo(monday.plusDays(6).toString());
+        assertThat(body.path("specialties")).anySatisfy(specialty -> {
+            assertThat(specialty.path("name").asText()).isEqualTo("Clínica Dashboard");
+            assertThat(specialty.path("value").asLong()).isEqualTo(1);
+        });
+        assertThat(body.path("upcoming_appointments"))
+                .extracting(item -> item.path("id").asText())
+                .containsSubsequence(sooner, later)
+                .doesNotContain(past, cancelled);
+        assertThat(body.path("upcoming_appointments")).anySatisfy(item -> {
+            assertThat(item.path("id").asText()).isEqualTo(sooner);
+            assertThat(item.path("status").asText()).isEqualTo("CONFIRMED");
+            assertThat(item.path("patient_name").asText()).isEqualTo("Paciente Dashboard");
+            assertThat(item.path("doctor_id").asText()).isEqualTo(DOCTOR_ID);
+            assertThat(item.has("notes")).isFalse();
+        });
+
+        var myAppointments = "/api/v1/dashboard/my-appointments";
+        assertThat(get(myAppointments, token(patientUser, "PATIENT")).getBody().path("items"))
+                .anySatisfy(item -> {
+                    assertThat(item.path("id").asText()).isEqualTo(past);
+                    assertThat(item.has("patient_name")).isFalse();
+                    assertThat(item.has("doctor_id")).isFalse();
+                });
+        assertThat(get(myAppointments, token(UUID.randomUUID().toString(), "PATIENT")).getBody().path("items")).isEmpty();
+    }
+
+    @Test
+    @Order(9)
+    void dashboardKeepsTheNextTenEligibleAppointmentsAcrossMonthsAndYears() {
+        String bearer = token(ADMIN_ID, "ADMIN");
+        String summaryPath = "/api/v1/dashboard/summary";
+        Instant now = Instant.now();
+        String past = createDashboardAppointment(patientId, now.minus(1, ChronoUnit.DAYS), "Clínica Geral", bearer);
+        String completed = createDashboardAppointment(patientId, now.plus(20, ChronoUnit.DAYS), "Clínica Geral", bearer);
+        assertThat(patch("/api/v1/appointments/" + completed + "/complete", null, bearer).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        String nextMonth = createDashboardAppointment(patientId, now.plus(40, ChronoUnit.DAYS), " CLINICO   GERAL ", bearer);
+        String nextYear = createDashboardAppointment(patientId, now.plus(370, ChronoUnit.DAYS), "", bearer);
+        assertThat(get("/api/v1/appointments/" + past, bearer).getBody().path("status").asText()).isEqualTo("SCHEDULED");
+        assertThat(get("/api/v1/appointments/" + nextMonth, bearer).getBody().path("specialty").asText()).isEqualTo("Clínica Geral");
+        assertThat(get("/api/v1/appointments/specialties", bearer).getBody())
+                .extracting(JsonNode::asText).contains("Clínica Geral");
+        assertThat(get(summaryPath, bearer).getBody().path("upcoming_appointments"))
+                .extracting(item -> item.path("id").asText())
+                .containsSubsequence(nextMonth, nextYear)
+                .doesNotContain(past, completed);
+
+        for (int day = 371; day < 382; day++) {
+            createDashboardAppointment(patientId, now.plus(day, ChronoUnit.DAYS), "", bearer);
+        }
+        var upcoming = get(summaryPath, bearer).getBody().path("upcoming_appointments");
+        assertThat(upcoming).hasSize(10)
+                .extracting(item -> Instant.parse(item.path("scheduled_at").asText()))
+                .isSorted();
+    }
+
+    private String createDashboardAppointment(String forPatient, Instant at, String specialty, String bearer) {
+        var appointment = post("/api/v1/appointments", Map.of(
+                "patient_id", forPatient, "doctor_id", DOCTOR_ID, "scheduled_at", at.toString(),
+                "appointment_type", "CONSULTATION", "specialty", specialty), bearer);
+        assertCreated(appointment);
+        return appointment.getBody().path("id").asText();
+    }
+
+    private ResponseEntity<JsonNode> get(String path, String bearer) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(bearer);
+        return http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 
     private ResponseEntity<JsonNode> post(String path, Object body, String bearerToken) {

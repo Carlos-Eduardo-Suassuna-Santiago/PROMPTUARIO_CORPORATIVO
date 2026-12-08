@@ -6,7 +6,7 @@ import type {
   Appointment, AppointmentCreate,
   MedicalRecord, MedicalRecordCreate, Prescription, ExamRequest, MedicalCertificate,
   AnalysisJob, AnalysisType,
-  ReportJob, ReportType, OutputFormat, DashboardSummary,
+  ReportJob, ReportType, OutputFormat, DashboardSummary, DashboardPatientAppointments,
   AuditLogPage, AuditSummary, SuspiciousAuditActivity,
 } from '@/types'
 
@@ -79,6 +79,11 @@ export const usersApi = {
   // Doctors listing — accessible for patients
   listDoctors: () =>
     api.get<{ items: User[]; total: number }>('/users/doctors').then(r => r.data),
+
+  appointmentProfessionals: (ids: string[], signal: AbortSignal) =>
+    api.get<Pick<User, 'id' | 'full_name'>[]>('/users/appointment-professionals', {
+      params: { ids: ids.join(',') }, signal,
+    }).then(r => r.data),
 }
 
 // ─── Patients ───────────────────────────────────────────────────────────────
@@ -146,6 +151,8 @@ export const patientsApi = {
 
 // ─── Appointments ───────────────────────────────────────────────────────────
 export const appointmentsApi = {
+  specialties: () => api.get<string[]>('/appointments/specialties').then(r => r.data),
+
   list: (params?: {
     page?: number; size?: number; patient_id?: string;
     doctor_id?: string; status?: string; from_date?: string; to_date?: string;
@@ -230,8 +237,6 @@ export const aiApi = {
 
 // ─── Reports ────────────────────────────────────────────────────────────────
 export const reportsApi = {
-  summary: () => api.get<DashboardSummary>('/reports/summary').then(r => r.data),
-
   consultations: (params?: { from_date?: string; to_date?: string }) =>
     api.get('/reports/consultations', { params }).then(r => r.data),
 
@@ -249,6 +254,14 @@ export const reportsApi = {
 
   downloadExport: (jobId: string) =>
     api.get(`/reports/export/${jobId}/download`),
+}
+
+export const dashboardApi = {
+  summary: (signal: AbortSignal) =>
+    api.get<DashboardSummary>('/dashboard/summary', { signal }).then(r => r.data),
+
+  patientAppointments: (signal: AbortSignal) =>
+    api.get<DashboardPatientAppointments>('/dashboard/my-appointments', { signal }).then(r => r.data),
 }
 
 // ─── Audit ──────────────────────────────────────────────────────────────────

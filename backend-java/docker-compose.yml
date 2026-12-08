@@ -162,6 +162,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db-patient-clinical:5432/patient_clinical_db
       SPRING_DATASOURCE_USERNAME: clinical
       SPRING_DATASOURCE_PASSWORD: ${DB_CLINICAL_PASSWORD:-clinical_pass}
+      DASHBOARD_TIME_ZONE: ${DASHBOARD_TIME_ZONE:-America/Fortaleza}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: promptuario
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-promptuario_pass}
