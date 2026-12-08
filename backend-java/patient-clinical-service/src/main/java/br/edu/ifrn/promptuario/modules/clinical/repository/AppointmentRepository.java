@@ -1,5 +1,8 @@
 package br.edu.ifrn.promptuario.modules.clinical.repository;
 
+import br.edu.ifrn.promptuario.modules.clinical.dto.DashboardAppointmentDto;
+import br.edu.ifrn.promptuario.modules.clinical.dto.DashboardSummaryDto.SpecialtyCount;
+import br.edu.ifrn.promptuario.modules.clinical.dto.DashboardSummaryDto.UpcomingAppointment;
 import br.edu.ifrn.promptuario.modules.clinical.model.Appointment;
 import br.edu.ifrn.promptuario.modules.clinical.model.AppointmentStatus;
 import org.springframework.data.domain.Page;
@@ -50,4 +53,50 @@ public interface AppointmentRepository extends JpaRepository<Appointment, String
 
     List<Appointment> findByPatient_IdAndScheduledAtAfterAndStatusIn(
             String patientId, Instant scheduledAt, Collection<AppointmentStatus> statuses);
+
+    @Query(value = """
+            select cast(cast(timezone(:zone, a.scheduled_at) as date) as varchar) as day,
+                   count(*) as total
+            from appointments a
+            where a.scheduled_at >= :from and a.scheduled_at < :until
+              and a.status <> 'CANCELLED'
+            group by 1
+            """, nativeQuery = true)
+    List<DailyCount> countConsultationsByDay(
+            @Param("from") Instant from, @Param("until") Instant until, @Param("zone") String zone);
+
+    @Query("""
+            select new br.edu.ifrn.promptuario.modules.clinical.dto.DashboardSummaryDto$SpecialtyCount(a.specialty, count(a))
+            from Appointment a
+            where a.scheduledAt >= :from and a.scheduledAt < :until and a.status <> :excluded
+            group by a.specialty
+            """)
+    List<SpecialtyCount> countConsultationsBySpecialty(
+            @Param("from") Instant from, @Param("until") Instant until,
+            @Param("excluded") AppointmentStatus excluded);
+
+    long countByStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(
+            AppointmentStatus status, Instant from, Instant until);
+
+    @Query("select distinct a.specialty from Appointment a where a.specialty is not null")
+    List<String> findDistinctSpecialtyNames();
+
+    @Query("""
+            select new br.edu.ifrn.promptuario.modules.clinical.dto.DashboardSummaryDto$UpcomingAppointment(
+                a.id, a.scheduledAt, a.appointmentType, a.specialty, a.status, p.fullName, a.doctorId)
+            from Appointment a
+            join a.patient p
+            where a.scheduledAt > :now and a.status in :statuses
+            order by a.scheduledAt, a.id
+            """)
+    List<UpcomingAppointment> findUpcomingForDashboard(
+            @Param("now") Instant now, @Param("statuses") Collection<AppointmentStatus> statuses, Pageable limit);
+
+    List<DashboardAppointmentDto> findByPatient_UserIdAndScheduledAtGreaterThanEqualAndScheduledAtLessThanOrderByScheduledAtAscIdAsc(
+            String userId, Instant from, Instant until, Pageable limit);
+
+    interface DailyCount {
+        String getDay();
+        long getTotal();
+    }
 }

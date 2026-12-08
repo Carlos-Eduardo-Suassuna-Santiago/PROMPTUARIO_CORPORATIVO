@@ -365,7 +365,7 @@ interface StatCardProps {
   label: string
   value: string | number
   icon: React.ReactNode
-  trend?: { value: string; up: boolean }
+  trend?: { value: string; up: boolean | null }
   color?: string
 }
 
@@ -383,8 +383,11 @@ export function StatCard({ label, value, icon, trend, color = 'brand' }: StatCar
           {icon}
         </div>
         {trend && (
-          <span className={cn('text-xs font-medium', trend.up ? 'text-emerald-400' : 'text-rose-400')}>
-            {trend.up ? '↑' : '↓'} {trend.value}
+          <span className={cn(
+            'text-xs font-medium',
+            trend.up === null ? 'text-slate-400' : trend.up ? 'text-emerald-400' : 'text-rose-400'
+          )}>
+            {trend.up === null ? trend.value : `${trend.up ? '↑' : '↓'} ${trend.value}`}
           </span>
         )}
       </div>

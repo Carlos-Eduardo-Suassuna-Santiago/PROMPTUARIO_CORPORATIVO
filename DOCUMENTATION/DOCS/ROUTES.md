@@ -111,7 +111,7 @@ O Gateway escuta em `http://localhost:8000` e possui os seguintes destinos confi
 | :--- | :--- | :--- |
 | `/api/v1/auth/login`, `/refresh`, `/forgot-password`, `/reset-password`, `/register-patient`, `/auth/oauth/**` | `iam-service:8000` | Rotas públicas do IAM, com rate limiting |
 | `/api/v1/auth/**`, `/api/v1/users/**` | `iam-service:8000` | Rotas protegidas, exceto as públicas acima |
-| `/api/v1/patients/**`, `/api/v1/appointments/**`, `/api/v1/schedules/**`, `/api/v1/records/**` | `patient-clinical-service:8000` | JWT, rate limiting e circuit breaker |
+| `/api/v1/patients/**`, `/api/v1/appointments/**`, `/api/v1/schedules/**`, `/api/v1/records/**`, `/api/v1/dashboard/**` | `patient-clinical-service:8000` | JWT, rate limiting e circuit breaker |
 | `/api/v1/ai/debug` | `ai-service:8000` | Rota de diagnóstico configurada separadamente |
 | `/api/v1/ai/**` | `ai-service:8000` | JWT, rate limiting e circuit breaker |
 | `/api/v1/reports/**`, `/api/v1/admin/**`, `/api/v1/audit/**` | `reporting-service:8000` | JWT, rate limiting e circuit breaker |
@@ -147,6 +147,7 @@ O Gateway aplica CORS, validação JWT, blacklist Redis, rate limiting, headers 
 | `POST` | `/api/v1/users` |
 | `GET` | `/api/v1/users/me` |
 | `GET` | `/api/v1/users/doctors` |
+| `GET` | `/api/v1/users/appointment-professionals?ids=id1,id2` (ADMIN, DOCTOR, ATTENDANT, até 10 IDs, retorna somente ID e nome) |
 | `GET` | `/api/v1/users/{id}` |
 | `PUT` | `/api/v1/users/{id}` |
 | `PUT` | `/api/v1/users/{id}/role` |
@@ -156,8 +157,17 @@ O Gateway aplica CORS, validação JWT, blacklist Redis, rate limiting, headers 
 
 #### Patient-Clinical Service — `http://localhost:8002`
 
+O Dashboard usa o fuso local definido em `DASHBOARD_TIME_ZONE` (padrão `America/Fortaleza`). O resumo
+consolida as métricas, a semana de segunda a domingo, as especialidades dos últimos 30 dias e até 10 próximas
+consultas. As variações com base anterior igual a zero são retornadas como `null`.
+A agenda da equipe inclui nome do paciente e identificador do profissional. O Dashboard consulta os nomes
+dos profissionais no IAM quando há consultas futuras. O catálogo de especialidades oferece as grafias
+padronizadas nos formulários e o gráfico agrupa grafias equivalentes dos registros históricos.
+
 | Método | Rota |
 | :---: | :--- |
+| `GET` | `/api/v1/dashboard/summary` (ADMIN, DOCTOR, ATTENDANT) |
+| `GET` | `/api/v1/dashboard/my-appointments` (PATIENT, consultas do dia vinculadas ao usuário autenticado) |
 | `GET/POST` | `/api/v1/patients` |
 | `GET` | `/api/v1/patients/me` |
 | `GET/PATCH/DELETE` | `/api/v1/patients/{id}` |
@@ -168,6 +178,7 @@ O Gateway aplica CORS, validação JWT, blacklist Redis, rate limiting, headers 
 | `GET` | `/api/v1/patients/{id}/documents` |
 | `GET` | `/api/v1/patients/{id}/summary` |
 | `GET/POST` | `/api/v1/appointments` |
+| `GET` | `/api/v1/appointments/specialties` |
 | `GET` | `/api/v1/appointments/{id}` |
 | `PATCH` | `/api/v1/appointments/{id}/cancel` |
 | `PATCH` | `/api/v1/appointments/{id}/confirm` |

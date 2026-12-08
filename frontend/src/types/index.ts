@@ -342,7 +342,26 @@ export interface DashboardSummary {
   consultations_today: number
   new_patients_this_month: number
   cancellations_today: number
+  medical_records_total: number
+  consultations_growth: number | null
+  new_patients_growth: number | null
+  weekly_consultations: { date: string; consultations: number }[]
+  specialties: { name: string; value: number }[]
+  upcoming_appointments: DashboardUpcomingAppointment[]
   as_of: string
+  time_zone: string
+}
+
+export type DashboardAppointment = Pick<Appointment, 'id' | 'scheduled_at' | 'appointment_type' | 'specialty' | 'status'>
+
+export type DashboardUpcomingAppointment = DashboardAppointment & {
+  patient_name: string
+  doctor_id: string
+}
+
+export interface DashboardPatientAppointments {
+  time_zone: string
+  items: DashboardAppointment[]
 }
 
 // ─── Audit ──────────────────────────────────────────────────────────────────

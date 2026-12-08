@@ -7,10 +7,14 @@ import br.edu.ifrn.promptuario.iam.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/users")
@@ -47,6 +51,13 @@ public class UserController {
     @GetMapping("/doctors")
     @Operation(summary = "Lista médicos ativos")
     public DoctorListResponseDTO listDoctors() { return userService.listDoctors(); }
+
+    @GetMapping("/appointment-professionals")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DOCTOR', 'ATTENDANT')")
+    public ResponseEntity<List<ProfessionalNameDTO>> appointmentProfessionals(
+            @RequestParam(name = "ids", defaultValue = "") List<String> ids) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(userService.findAppointmentProfessionals(ids));
+    }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")

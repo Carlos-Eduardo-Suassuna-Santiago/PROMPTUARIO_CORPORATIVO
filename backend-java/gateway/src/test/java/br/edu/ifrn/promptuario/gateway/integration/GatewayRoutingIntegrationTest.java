@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -98,5 +100,24 @@ class GatewayRoutingIntegrationTest extends GatewayIntegrationTestSupport {
         assertThat(forwarded).isNotNull();
         assertThat(forwarded.getHeader("X-User-Id")).isEqualTo(userId);
         assertThat(forwarded.getHeader("X-User-Role")).isEqualTo("DOCTOR");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/api/v1/dashboard/summary,DOCTOR", "/api/v1/dashboard/my-appointments,PATIENT"})
+    void forwardsDashboardRequestsToPatientClinicalService(String path, String role) throws Exception {
+        String token = signedToken("dashboard-user", role);
+        int reportingBefore = REPORTING.getRequestCount();
+
+        webTestClient.get()
+                .uri(path)
+                .headers(headers -> headers.setBearerAuth(token))
+                .exchange()
+                .expectStatus().isOk();
+
+        RecordedRequest forwarded = PATIENT_CLINICAL.takeRequest(1, TimeUnit.SECONDS);
+        assertThat(forwarded).isNotNull();
+        assertThat(forwarded.getPath()).isEqualTo(path);
+        assertThat(forwarded.getHeader("Authorization")).isEqualTo("Bearer " + token);
+        assertThat(REPORTING.getRequestCount()).isEqualTo(reportingBefore);
     }
 }
