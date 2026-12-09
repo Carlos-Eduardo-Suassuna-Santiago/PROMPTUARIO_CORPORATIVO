@@ -79,4 +79,40 @@ jobs:
           cache-dependency-path: backend-java/${{ matrix.service }}/pom.xml
       - name: Build and test Maven module
         working-directory: backend-java/${{ matrix.service }}
-        run: mvn -B test
+        run: >-
+          mvn -B
+          org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent
+          test
+          org.jacoco:jacoco-maven-plugin:0.8.12:report
+      - name: Upload JaCoCo report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-${{ matrix.service }}
+          path: backend-java/${{ matrix.service }}/target/site/jacoco
+          if-no-files-found: warn
+
+  frontend-quality:
+    name: Frontend quality
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run lint
+      - run: npm run test:coverage
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: warn
