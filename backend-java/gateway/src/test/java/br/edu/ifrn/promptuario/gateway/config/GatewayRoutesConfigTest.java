@@ -67,9 +67,12 @@ class GatewayRoutesConfigTest {
                                         assertMatches(routes.get("iam-public"), "/api/v1/auth/login");
                                         assertMatches(routes.get("iam-protected"), "/api/v1/users/me");
                                         assertMatches(routes.get("patient-clinical"), "/api/v1/records/123");
+                                        assertMatches(routes.get("patient-clinical"), "/api/v1/schedules");
+                                        assertDoesNotMatch(routes.get("patient-clinical"), "/api/v1/reporting/schedules");
                                         assertMatches(routes.get("ai-debug-public"), "/api/v1/ai/debug");
                                         assertMatches(routes.get("ai-protected"), "/api/v1/ai/analyze");
                                         assertMatches(routes.get("reporting"), "/api/v1/audit/events");
+                                        assertMatches(routes.get("reporting"), "/api/v1/reporting/schedules");
                                         assertMatches(routes.get("rabbitmq-ui"), "/rabbitmq/");
                                 })
                                 .verifyComplete();
@@ -135,6 +138,13 @@ class GatewayRoutesConfigTest {
                 ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
                 StepVerifier.create(route.getPredicate().apply(exchange))
                                 .expectNext(true)
+                                .verifyComplete();
+        }
+
+        private void assertDoesNotMatch(Route route, String path) {
+                ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+                StepVerifier.create(route.getPredicate().apply(exchange))
+                                .expectNext(false)
                                 .verifyComplete();
         }
 }

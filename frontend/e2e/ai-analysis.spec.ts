@@ -54,7 +54,7 @@ test('deve solicitar análise de IA na tela /ai usando dados existentes', async 
 
   await page.getByLabel('Email').fill('admin@promptuario.health')
   await page.getByLabel('Senha').fill('Admin@12345')
-  await page.getByRole('button', { name: 'Entrar' }).click()
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
 
   await page.waitForURL('**/dashboard')
 
