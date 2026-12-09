@@ -98,7 +98,6 @@ COMMIT_CONVENTION.md
 # Suítes e resultados de testes mantidos na raiz
 /tests/
 /test-results/
-/*.ps1
 /*.bak
 /*.sh
 

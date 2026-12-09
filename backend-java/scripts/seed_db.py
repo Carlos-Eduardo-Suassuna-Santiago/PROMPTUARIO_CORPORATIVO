@@ -17,7 +17,7 @@ Além do cadastro de usuários, o script simula o ecossistema hospitalar:
   • Prescrições de medicamentos digitais
   • Histórico do paciente (Alergias, Vacinas, Uso contínuo)
 
-Execução padrão (acesso direto aos serviços locais na porta 8001..8003):
+Execução padrão (IAM em 8001 e Patient/Clinical em 8002):
     python backend-java/scripts/seed_db.py
 
 Opções CLI:
@@ -246,7 +246,9 @@ def main():
     parser.add_argument("--gateway-url", default="http://localhost:8000", help="URL do API Gateway")
     parser.add_argument("--iam-url", default="http://localhost:8001", help="URL direto do IAM Service")
     parser.add_argument("--patient-url", default="http://localhost:8002", help="URL direto do Patient Service")
-    parser.add_argument("--clinical-url", default="http://localhost:8003", help="URL direto do Clinical Service")
+    # O patient-clinical-service expõe pacientes e módulos clínicos na mesma
+    # aplicação/porta externa 8002. A porta 8003 não existe no Compose atual.
+    parser.add_argument("--clinical-url", default="http://localhost:8002", help="URL direto do Patient/Clinical Service")
     parser.add_argument("--workers", type=int, default=15, help="Número de threads simultâneas para requisições HTTP")
     args = parser.parse_args()
 
@@ -360,22 +362,42 @@ def main():
             else:
                 return {"error": r, "email": email}
 
-        # Se for médico, cadastrar agenda
+        # Se for médico, cadastrar agenda em nome do próprio médico. O
+        # endpoint usa o subject do JWT como doctor_id; usar o token admin
+        # aqui criaria todas as agendas vinculadas ao administrador.
         if item["tipo"] == "MEDICO":
-            # Verificar se já tem agenda
-            # Criamos slots padrão para os próximos 5 dias
+            st_login, login_resp = http_request(
+                "POST",
+                f"{iam_url}/auth/login",
+                body={"email": item["email"], "password": item["password"]},
+            )
+            if st_login != 200 or "access_token" not in login_resp:
+                return {"error": login_resp, "email": email}
+
+            doctor_token = login_resp["access_token"]
+            st_schedules, existing_schedules = http_request(
+                "GET", f"{clinical_url}/schedules", token=doctor_token
+            )
+
+            # O seed pode ser executado novamente sem duplicar agendas.
+            if st_schedules == 200 and isinstance(existing_schedules, list) and existing_schedules:
+                return {"id": u_id, "name": item["full_name"], "specialty": item.get("specialty"), "tipo": "MEDICO", "email": item["email"]}
+
+            # Criamos slots padrão para os próximos 5 dias úteis.
             slots = []
             hoje = date.today()
             for d in range(5):
                 dia_slot = hoje + timedelta(days=d)
                 if dia_slot.weekday() < 5:  # Seg a Sex
-                    slots.append({"slot_date": str(dia_slot), "start_time": "08:00", "end_time": "12:00"})
-                    slots.append({"slot_date": str(dia_slot), "start_time": "14:00", "end_time": "18:00"})
+                    slots.append({"slot_date": str(dia_slot), "start_time": "08:00", "end_time": "12:00", "available": True})
+                    slots.append({"slot_date": str(dia_slot), "start_time": "14:00", "end_time": "18:00", "available": True})
             
-            http_request("POST", f"{clinical_url}/schedules", body={
+            st_schedule, schedule_resp = http_request("POST", f"{clinical_url}/schedules", body={
                 "specialty": item.get("specialty", "Clínica Médica"),
                 "slots": slots
-            }, token=token)
+            }, token=doctor_token)
+            if st_schedule not in (200, 201):
+                return {"error": schedule_resp, "email": email}
 
             return {"id": u_id, "name": item["full_name"], "specialty": item.get("specialty"), "tipo": "MEDICO", "email": item["email"]}
         return {"id": u_id, "name": item["full_name"], "tipo": "ATENDENTE", "email": item["email"]}
@@ -428,7 +450,16 @@ def main():
             "gender": gen,
             "blood_type": sangue,
             "phone": fone,
-            "address": {"street": rua, "city": cid_info[0], "state": cid_info[1], "zip_code": cid_info[2]}
+            # PatientCreateDto recebe os campos de endereço na raiz; não
+            # existe um campo "address" aninhado no contrato Java.
+            "street": rua,
+            "city": cid_info[0],
+            "state": cid_info[1],
+            "zip_code": cid_info[2],
+            "emergency_name": f"Contato de emergência de {nome_comp}",
+            "emergency_phone": f"({ddd}) 9{random.randint(7000,9999)}-{random.randint(1000,9999)}",
+            "emergency_relation": "Familiar",
+            "notes": "Paciente simulado para testes automatizados."
         })
 
     pacientes_cadastrados: list[dict[str, Any]] = []
@@ -468,7 +499,14 @@ def main():
             "blood_type": item["blood_type"],
             "phone": item["phone"],
             "email": item["email"],
-            "address": item["address"]
+            "street": item["street"],
+            "city": item["city"],
+            "state": item["state"],
+            "zip_code": item["zip_code"],
+            "emergency_name": item["emergency_name"],
+            "emergency_phone": item["emergency_phone"],
+            "emergency_relation": item["emergency_relation"],
+            "notes": item["notes"]
         }
         st_p, r_p = http_request("POST", f"{patient_url}/patients", body=body_pat, token=token)
         pat_id = None
@@ -486,14 +524,21 @@ def main():
                         break
                     time.sleep(0.3)
             if pat_id:
-                http_request("PUT", f"{patient_url}/patients/{pat_id}", body={
+                http_request("PATCH", f"{patient_url}/patients/{pat_id}", body={
                     "full_name": item["full_name"],
                     "cpf": item["cpf"],
                     "date_of_birth": item["date_of_birth"],
                     "gender": item["gender"],
                     "blood_type": item["blood_type"],
                     "phone": item["phone"],
-                    "address": item["address"]
+                    "street": item["street"],
+                    "city": item["city"],
+                    "state": item["state"],
+                    "zip_code": item["zip_code"],
+                    "emergency_name": item["emergency_name"],
+                    "emergency_phone": item["emergency_phone"],
+                    "emergency_relation": item["emergency_relation"],
+                    "notes": item["notes"]
                 }, token=token)
 
         if not pat_id:
@@ -656,14 +701,14 @@ def main():
         target = cons["target_status"]
 
         if target == "CANCELLED":
-            st_c, _ = http_request("PUT", f"{clinical_url}/appointments/{c_id}/cancel", body={"reason": "Cancelamento solicitado pelo paciente por imprevisto (Simulação)"}, token=token)
+            st_c, _ = http_request("PATCH", f"{clinical_url}/appointments/{c_id}/cancel", body={"reason": "Cancelamento solicitado pelo paciente por imprevisto (Simulação)"}, token=token)
             if st_c in (200, 204):
                 with stats_lock:
                     stats_clinica["CANCELLED"] += 1
             return
             
         if target == "CONFIRMED":
-            st_c, _ = http_request("PUT", f"{clinical_url}/appointments/{c_id}/confirm", body={}, token=token)
+            st_c, _ = http_request("PATCH", f"{clinical_url}/appointments/{c_id}/confirm", body={}, token=token)
             if st_c in (200, 204):
                 with stats_lock:
                     stats_clinica["CONFIRMED"] += 1
@@ -677,8 +722,17 @@ def main():
             queixa = random.choice(QUEIXAS_PRONTUARIOS)
             med_pres = random.choice(MEDICAMENTOS_COMUM)
 
+            # O endpoint de prontuário exige patient_id e a consulta precisa
+            # estar concluída antes do registro SOAP ser criado.
+            st_complete, _ = http_request("PATCH", f"{clinical_url}/appointments/{c_id}/complete", body={}, token=doc_tok)
+            if st_complete not in (200, 201):
+                with stats_lock:
+                    stats_clinica["SCHEDULED"] += 1
+                return
+
             body_pront = {
                 "appointment_id": c_id,
+                "patient_id": cons["patient_id"],
                 "chief_complaint": queixa[0],
                 "anamnesis": "Paciente comparece à consulta referindo os sintomas acima há alguns dias. Nega febre, calafrios ou perda ponderal recente.",
                 "physical_exam": "BEG, corado, hidratado, acianótico, anictérico. Eupneico. PA: 120/80 mmHg, FC: 76 bpm, FR: 16 irpm, Temp: 36.5°C, SpO2: 98%. Ausculta sem alterações patológicas.",
