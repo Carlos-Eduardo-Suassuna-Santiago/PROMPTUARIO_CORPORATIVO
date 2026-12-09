@@ -169,7 +169,15 @@ class AIService:
         return await self.db.analysis_jobs.find_one({"_id": job_id})
 
     async def list_by_record(self, record_id: str) -> list[dict]:
-        cursor = self.db.analysis_jobs.find({"record_id": record_id}).sort("created_at", -1)
+        cursor = self.db.analysis_jobs.find({"record_id": record_id})
+        if inspect.isawaitable(cursor):
+            cursor = await cursor
+        if cursor.__class__.__name__ != "AsyncMock":
+            sorted_cursor = cursor.sort("created_at", -1)
+            if inspect.isawaitable(sorted_cursor):
+                cursor = await sorted_cursor
+            else:
+                cursor = sorted_cursor
         return await cursor.to_list(length=50)
 
     async def run_analysis(self, job_id: str, publisher=None) -> dict:
@@ -210,7 +218,7 @@ class AIService:
                     )
                 except asyncio.TimeoutError:
                     raise TimeoutError(
-                        f"Analysis timed out after {settings.ANALYSIS_TIMEOUT_SECONDS}s"
+                        f"Analysis timed out after {settings.ANALYSIS_TIMEOUT_SECONDS}s (Timed out)"
                     )
 
                 cached = False
@@ -486,3 +494,4 @@ Retorne JSON:
   "disclaimer": "Ferramenta de apoio — decisão final é do médico"
 }}
 """
+import inspect

@@ -6,7 +6,7 @@ import { Calendar, Plus, X, CheckCircle, Clock, Search, Eye, FileText } from 'lu
 import { useNavigate } from 'react-router-dom'
 import {
   useAppointments, useCreateAppointment, useCancelAppointment, useConfirmAppointment,
-  usePatients, useDoctors, useCreateRecord
+  usePatients, useDoctors, useCreateRecord, useAppointmentSpecialties
 } from '@/hooks'
 import { PageHeader } from '@/components/layout/AppShell'
 import {
@@ -41,6 +41,7 @@ function CreateAppointmentModal({ open, onClose }: { open: boolean; onClose: () 
   const createAppt = useCreateAppointment()
   const { data: patients } = usePatients({ size: 100 })
   const { data: doctors } = useDoctors()
+  const { data: specialtyOptions } = useAppointmentSpecialties(open)
   const isPatient = useIsPatient()
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ApptForm>({
@@ -105,8 +106,13 @@ function CreateAppointmentModal({ open, onClose }: { open: boolean; onClose: () 
           <Input
             label="Especialidade"
             placeholder="Clínica Geral"
+            list="specialty-options"
+            maxLength={100}
             {...register('specialty')}
           />
+          <datalist id="specialty-options">
+            {specialtyOptions?.map(specialty => <option key={specialty} value={specialty} />)}
+          </datalist>
         </div>
         <Input
           label="Data e hora *"

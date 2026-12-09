@@ -3,6 +3,7 @@ package br.edu.ifrn.promptuario.iam.service;
 import br.edu.ifrn.promptuario.iam.dto.DoctorListResponseDTO;
 import br.edu.ifrn.promptuario.iam.dto.DoctorResponseDTO;
 import br.edu.ifrn.promptuario.iam.dto.PatientRegisterDTO;
+import br.edu.ifrn.promptuario.iam.dto.ProfessionalNameDTO;
 import br.edu.ifrn.promptuario.iam.dto.UserCreateDTO;
 import br.edu.ifrn.promptuario.iam.dto.UserListResponseDTO;
 import br.edu.ifrn.promptuario.iam.dto.UserResponseDTO;
@@ -169,6 +170,14 @@ public class UserService {
                 .map(user -> new DoctorResponseDTO(user.getId(), user.getFullName(), user.getEmail(), null, null))
                 .toList();
         return new DoctorListResponseDTO(doctors, doctors.size());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProfessionalNameDTO> findAppointmentProfessionals(List<String> ids) {
+        if (ids.isEmpty() || ids.size() > 10) {
+            throw new IllegalArgumentException("Informe de 1 a 10 identificadores de profissionais");
+        }
+        return userRepository.findProfessionalNames(ids, List.of(Role.ADMIN, Role.DOCTOR, Role.ATTENDANT));
     }
 
     private User createUser(String email, String password, String fullName, Role role, String cpf) {

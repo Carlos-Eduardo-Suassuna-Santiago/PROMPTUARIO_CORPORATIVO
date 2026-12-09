@@ -44,6 +44,8 @@ springdoc:
     path: /docs
 
 app:
+  dashboard:
+    time-zone: ${DASHBOARD_TIME_ZONE:America/Fortaleza}
   rabbitmq:
     exchanges:
       domain-events: domain.events

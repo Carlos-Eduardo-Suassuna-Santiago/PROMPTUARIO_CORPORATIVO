@@ -94,3 +94,14 @@ COMMIT_CONVENTION.md
 *.diagramas/*
 
 /Planejamento/
+
+# Suítes e resultados de testes mantidos na raiz
+/tests/
+/test-results/
+/*.ps1
+/*.bak
+/*.sh
+
+/*.pptx_deps
+/*.hermees
+/artifacts/

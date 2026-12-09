@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
 import {
-  usersApi, patientsApi, appointmentsApi, recordsApi, aiApi, reportsApi
+  usersApi, patientsApi, appointmentsApi, recordsApi, aiApi, reportsApi, dashboardApi
 } from '@/api/services'
+import { useAuthStore } from '@/store/auth.store'
 import type {
   UserCreate, UserUpdate, PatientCreate, AllergyCreate, VaccineCreate, AppointmentCreate,
   MedicalRecordCreate, AnalysisType, ReportType, OutputFormat
@@ -38,9 +39,13 @@ export const keys = {
     byRecord: (recordId: string) => ['ai', 'record', recordId] as const,
   },
   reports: {
-    summary: ['reports', 'summary'] as const,
     consultations: (params?: object) => ['reports', 'consultations', params] as const,
     job: (jobId: string) => ['reports', 'job', jobId] as const,
+  },
+  dashboard: {
+    all: ['dashboard'] as const,
+    summary: (userId?: string, role?: string | null) => ['dashboard', 'summary', userId, role] as const,
+    patientAppointments: (userId?: string) => ['dashboard', 'my-appointments', userId] as const,
   },
 }
 
@@ -72,6 +77,16 @@ export function useDoctors() {
   return useQuery({
     queryKey: ['users', 'doctors'],
     queryFn: () => usersApi.listDoctors(),
+  })
+}
+
+export function useAppointmentProfessionals(ids: string[]) {
+  const userId = useAuthStore(state => state.user?.id)
+  return useQuery({
+    queryKey: [...keys.users.all, 'appointment-professionals', userId, ids],
+    queryFn: ({ signal }) => usersApi.appointmentProfessionals(ids, signal),
+    enabled: ids.length > 0,
+    staleTime: 60_000,
   })
 }
 
@@ -161,7 +176,10 @@ export function useCreatePatient() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: PatientCreate) => patientsApi.create(data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.patients.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.patients.all })
+      qc.invalidateQueries({ queryKey: keys.dashboard.all })
+    },
   })
 }
 
@@ -174,6 +192,7 @@ export function useUpdatePatient() {
       qc.invalidateQueries({ queryKey: keys.patients.detail(id) })
       qc.invalidateQueries({ queryKey: keys.patients.summary(id) })
       qc.invalidateQueries({ queryKey: ['patients', 'me'] })
+      qc.invalidateQueries({ queryKey: keys.dashboard.all })
     },
   })
 }
@@ -229,6 +248,15 @@ export function useDeleteMedication() {
 }
 
 // ─── Appointments ───────────────────────────────────────────────────────────
+export function useAppointmentSpecialties(enabled: boolean) {
+  return useQuery({
+    queryKey: [...keys.appointments.all, 'specialties'],
+    queryFn: appointmentsApi.specialties,
+    enabled,
+    staleTime: 10 * 60_000,
+  })
+}
+
 export function useAppointments(params?: object) {
   return useQuery({
     queryKey: keys.appointments.list(params),
@@ -248,7 +276,10 @@ export function useCreateAppointment() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: AppointmentCreate) => appointmentsApi.create(data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.appointments.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.appointments.all })
+      qc.invalidateQueries({ queryKey: keys.dashboard.all })
+    },
   })
 }
 
@@ -257,7 +288,10 @@ export function useCancelAppointment() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       appointmentsApi.cancel(id, reason),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.appointments.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.appointments.all })
+      qc.invalidateQueries({ queryKey: keys.dashboard.all })
+    },
   })
 }
 
@@ -265,7 +299,10 @@ export function useConfirmAppointment() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => appointmentsApi.confirm(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.appointments.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.appointments.all })
+      return qc.invalidateQueries({ queryKey: keys.dashboard.all })
+    },
   })
 }
 
@@ -297,8 +334,10 @@ export function useCreateRecord() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: MedicalRecordCreate) => recordsApi.create(data),
-    onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: keys.records.byPatient(data.patient_id) })
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.records.all })
+      qc.invalidateQueries({ queryKey: keys.appointments.all })
+      qc.invalidateQueries({ queryKey: keys.dashboard.all })
     },
   })
 }
@@ -344,15 +383,26 @@ export function useRequestAnalysis() {
   })
 }
 
-// ─── Reports ────────────────────────────────────────────────────────────────
 export function useDashboardSummary() {
+  const userId = useAuthStore(state => state.user?.id)
+  const role = useAuthStore(state => state.role)
   return useQuery({
-    queryKey: keys.reports.summary,
-    queryFn: () => reportsApi.summary(),
+    queryKey: keys.dashboard.summary(userId, role),
+    queryFn: ({ signal }) => dashboardApi.summary(signal),
     refetchInterval: 60_000,
   })
 }
 
+export function useDashboardPatientAppointments() {
+  const userId = useAuthStore(state => state.user?.id)
+  return useQuery({
+    queryKey: keys.dashboard.patientAppointments(userId),
+    queryFn: ({ signal }) => dashboardApi.patientAppointments(signal),
+    refetchInterval: 60_000,
+  })
+}
+
+// ─── Reports ────────────────────────────────────────────────────────────────
 export function useConsultationsReport(params?: object) {
   return useQuery({
     queryKey: keys.reports.consultations(params),

@@ -65,7 +65,7 @@ spring:
         - id: patient-clinical
           uri: ${app.services.patient-clinical}
           predicates:
-            - Path=/api/v1/patients/**,/api/v1/appointments/**,/api/v1/schedules/**,/api/v1/records/**
+            - Path=/api/v1/patients/**,/api/v1/appointments/**,/api/v1/schedules/**,/api/v1/records/**,/api/v1/dashboard/**
           filters:
             - name: RequestRateLimiter
               args:
@@ -107,7 +107,7 @@ spring:
         - id: reporting
           uri: ${app.services.reporting}
           predicates:
-            - Path=/api/v1/reports/**,/api/v1/admin/**,/api/v1/audit/**
+            - Path=/api/v1/reports/**,/api/v1/reporting/schedules/**,/api/v1/admin/**,/api/v1/audit/**
           filters:
             - name: RequestRateLimiter
               args:

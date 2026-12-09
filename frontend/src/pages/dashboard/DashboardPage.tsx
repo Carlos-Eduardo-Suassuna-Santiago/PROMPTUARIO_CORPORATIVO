@@ -1,55 +1,40 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Users, Calendar, FileText, TrendingUp,
-  Brain, Activity, Clock, ArrowRight,
+  Calendar, FileText, TrendingUp,
+  Activity, Clock, ArrowRight,
   CheckCircle, AlertCircle, UserRound,
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip,
   ResponsiveContainer, BarChart, Bar, CartesianGrid,
 } from 'recharts'
-import { useAuthStore, useIsDoctor, useIsAdmin, useIsPatient } from '@/store/auth.store'
-import { useDashboardSummary, useAppointments, usePatients, useRecords, useConfirmAppointment } from '@/hooks'
+import type { TooltipContentProps } from 'recharts'
+import type { DashboardSummary } from '@/types'
+import { useAuthStore, useIsPatient } from '@/store/auth.store'
+import { useDashboardSummary, useDashboardPatientAppointments, useConfirmAppointment, useAppointmentProfessionals } from '@/hooks'
 import { PageHeader } from '@/components/layout/AppShell'
 import {
   StatCard, Card, CardHeader, CardBody,
-  Badge, PageLoader, EmptyState,
+  Alert, Badge, Button, Spinner, EmptyState,
 } from '@/components/ui'
-import { formatDateTime, formatRelative, STATUS_LABELS, STATUS_COLORS, cn } from '@/utils'
+import { STATUS_LABELS, STATUS_COLORS, cn } from '@/utils'
 import { Link } from 'react-router-dom'
 
-// Mock chart data – in production replace with real report endpoint data
-const consultationTrend = [
-  { day: 'Seg', consultas: 8 },
-  { day: 'Ter', consultas: 12 },
-  { day: 'Qua', consultas: 6 },
-  { day: 'Qui', consultas: 15 },
-  { day: 'Sex', consultas: 10 },
-  { day: 'Sáb', consultas: 4 },
-  { day: 'Dom', consultas: 2 },
-]
-
-const specialtyData = [
-  { name: 'Clínica Geral', value: 40 },
-  { name: 'Cardiologia', value: 18 },
-  { name: 'Ortopedia', value: 15 },
-  { name: 'Pediatria', value: 12 },
-  { name: 'Outros', value: 15 },
-]
+const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+const percentFormatter = new Intl.NumberFormat('pt-BR', {
+  style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero',
+})
 
 const CHART_COLORS = {
   brand: '#1ab0a4',
-  violet: '#8b5cf6',
-  amber: '#f59e0b',
 }
 
-// Custom tooltip for recharts
-function CustomTooltip({ active, payload, label }: any) {
+function CustomTooltip({ active, payload, label }: Partial<TooltipContentProps<number, string>>) {
   if (!active || !payload?.length) return null
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs shadow-modal">
       <p className="text-slate-400 mb-1">{label}</p>
-      {payload.map((p: any) => (
+      {payload.map((p) => (
         <p key={p.name} className="font-semibold text-slate-200">
           {p.value} {p.name}
         </p>
@@ -58,46 +43,163 @@ function CustomTooltip({ active, payload, label }: any) {
   )
 }
 
+function formatTrend(growth?: number | null) {
+  if (growth == null) return undefined
+  const rounded = Math.round(growth * 10) / 10
+  return {
+    value: percentFormatter.format(rounded / 100),
+    up: rounded === 0 ? null : rounded > 0,
+  }
+}
+
+function appointmentDateFormatter(timeZone?: string) {
+  const formatter = new Intl.DateTimeFormat('pt-BR', {
+    timeZone, dateStyle: 'short', timeStyle: 'short',
+  })
+  return (date: string) => formatter.format(new Date(date)).replace(', ', ' às ')
+}
+
+function DashboardLoading({ className }: { className: string }) {
+  return (
+    <div className={cn('flex items-center justify-center', className)} role="status" aria-label="Carregando dados">
+      <Spinner />
+    </div>
+  )
+}
+
+function DashboardError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <Alert>
+      <div role="alert" className="flex items-center justify-between gap-3">
+        <span>{message}</span>
+        <Button variant="ghost" size="sm" onClick={retry}>Tentar novamente</Button>
+      </div>
+    </Alert>
+  )
+}
+
+function SpecialtyChart({ specialties }: { specialties: DashboardSummary['specialties'] }) {
+  const labelsRef = useRef<HTMLDivElement>(null)
+  const [labelSize, setLabelSize] = useState({ width: 0, height: 0 })
+  const labelGap = 8
+
+  useLayoutEffect(() => {
+    const labels = labelsRef.current
+    if (!labels) return
+
+    const measureLabels = () => {
+      const bounds = labels.getBoundingClientRect()
+      const width = Math.ceil(bounds.width)
+      const height = Math.ceil(bounds.height)
+      setLabelSize(previous => previous.width === width && previous.height === height
+        ? previous
+        : { width, height })
+    }
+
+    measureLabels()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureLabels)
+    observer.observe(labels)
+    return () => observer.disconnect()
+  }, [])
+
+  const rowHeight = Math.max(28, labelSize.height + 8)
+
+  return (
+    <div className="relative text-left text-xs leading-4 text-slate-400 [overflow-wrap:anywhere]">
+      {/* Measure the widest label and the tallest wrapped label in one grid cell. */}
+      <div
+        ref={labelsRef}
+        aria-hidden="true"
+        className="invisible absolute left-0 top-0 grid w-max max-w-[min(38%,8rem)] xl:max-w-[min(32%,8rem)]"
+      >
+        {specialties.map(({ name }) => (
+          <span key={name} className="col-start-1 row-start-1">{name}</span>
+        ))}
+      </div>
+      <ResponsiveContainer width="100%" height={Math.max(180, specialties.length * rowHeight + 40)}>
+        <BarChart data={specialties} layout="vertical" margin={{ top: 5, right: 8, bottom: 5, left: 0 }}>
+          <XAxis type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+          <YAxis
+            type="category"
+            dataKey="name"
+            axisLine={false}
+            tickLine={false}
+            tickSize={0}
+            tickMargin={labelGap}
+            interval={0}
+            width={labelSize.width + labelGap}
+            tick={({ x, y, payload, className }) => (
+              <foreignObject
+                x={Number(x) - labelSize.width}
+                y={Number(y) - labelSize.height / 2}
+                width={labelSize.width}
+                height={labelSize.height}
+                className={className}
+              >
+                <div className="flex h-full items-center"><span>{payload.value}</span></div>
+              </foreignObject>
+            )}
+          />
+          <Tooltip content={<CustomTooltip />} cursor={false} />
+          <Bar
+            dataKey="value"
+            name="consultas"
+            fill={CHART_COLORS.brand}
+            radius={[0, 4, 4, 0]}
+            barSize={22}
+            activeBar={{ fillOpacity: 0.85 }}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
 // Admin / Doctor dashboard
 function AdminDoctorDashboard() {
-  const todayDate = new Date().toISOString().split('T')[0]
-  const { data: summary, isLoading: summaryLoading } = useDashboardSummary()
-  const { data: appointments, isLoading: apptLoading } = useAppointments({
-    page: 0, size: 100, status: 'SCHEDULED', sort_dir: 'asc', from_date: todayDate, to_date: todayDate
-  })
-  const { data: allAppointmentsToday, isLoading: allApptLoading } = useAppointments({
-    page: 0, size: 1, from_date: todayDate, to_date: todayDate
-  })
-  const { data: records, isLoading: recordsLoading } = useRecords()
+  const { role } = useAuthStore()
+  const { data, isLoading, isError, refetch } = useDashboardSummary()
   const confirmMutation = useConfirmAppointment()
+  const summary = isError ? undefined : data
+  const professionalIds = [...new Set(summary?.upcoming_appointments.map(appointment => appointment.doctor_id))].sort()
+  const { data: professionals, isLoading: professionalsLoading } = useAppointmentProfessionals(professionalIds)
+  const professionalNames = new Map(professionals?.map(professional => [professional.id, professional.full_name]))
+  const consultationTrend = summary?.weekly_consultations.map((day, index) => ({
+    day: WEEKDAYS[index],
+    consultas: day.consultations,
+  }))
+  const formatAppointmentDate = appointmentDateFormatter(summary?.time_zone)
+  const canConfirm = role === 'ADMIN' || role === 'DOCTOR'
 
   return (
     <div className="space-y-8">
+      {isError && <DashboardError message="Não foi possível carregar os dados do Dashboard." retry={() => void refetch()} />}
       {/* Stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           label="Consultas hoje"
-          value={allApptLoading ? '—' : (allAppointmentsToday?.total ?? 0)}
+          value={summary?.consultations_today ?? '—'}
           icon={<Calendar className="w-5 h-5" />}
           color="brand"
-          trend={{ value: '+12%', up: true }}
+          trend={formatTrend(summary?.consultations_growth)}
         />
         <StatCard
           label="Novos pacientes este mês"
-          value={summaryLoading ? '—' : (summary?.new_patients_this_month ?? 0)}
+          value={summary?.new_patients_this_month ?? '—'}
           icon={<UserRound className="w-5 h-5" />}
           color="violet"
-          trend={{ value: '+5%', up: true }}
+          trend={formatTrend(summary?.new_patients_growth)}
         />
         <StatCard
           label="Cancelamentos hoje"
-          value={summaryLoading ? '—' : (summary?.cancellations_today ?? 0)}
+          value={summary?.cancellations_today ?? '—'}
           icon={<AlertCircle className="w-5 h-5" />}
           color="amber"
         />
         <StatCard
           label="Prontuários registrados"
-          value={recordsLoading ? '—' : (records?.total ?? 0)}
+          value={summary?.medical_records_total ?? '—'}
           icon={<FileText className="w-5 h-5" />}
           color="brand"
         />
@@ -117,49 +219,50 @@ function AdminDoctorDashboard() {
             </div>
           </CardHeader>
           <CardBody className="pt-2">
-            <ResponsiveContainer width="100%" height={180}>
-              <AreaChart data={consultationTrend}>
-                <defs>
-                  <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={CHART_COLORS.brand} stopOpacity={0.25} />
-                    <stop offset="95%" stopColor={CHART_COLORS.brand} stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="day" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="consultas"
-                  name="consultas"
-                  stroke={CHART_COLORS.brand}
-                  strokeWidth={2}
-                  fill="url(#grad)"
-                  dot={{ fill: CHART_COLORS.brand, r: 3, strokeWidth: 0 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {isLoading ? <DashboardLoading className="h-[180px]" /> : consultationTrend ? (
+              <ResponsiveContainer width="100%" height={180}>
+                <AreaChart data={consultationTrend}>
+                  <defs>
+                    <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={CHART_COLORS.brand} stopOpacity={0.25} />
+                      <stop offset="95%" stopColor={CHART_COLORS.brand} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="day" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="consultas"
+                    name="consultas"
+                    stroke={CHART_COLORS.brand}
+                    strokeWidth={2}
+                    fill="url(#grad)"
+                    dot={{ fill: CHART_COLORS.brand, r: 3, strokeWidth: 0 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : <div className="h-[180px]" />}
           </CardBody>
         </Card>
 
         {/* Specialty breakdown */}
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div>
               <h3 className="text-sm font-semibold text-slate-200">Por especialidade</h3>
               <p className="text-xs text-slate-500 mt-0.5">Últimos 30 dias</p>
             </div>
           </CardHeader>
-          <CardBody className="pt-2">
-            <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={specialtyData} layout="vertical">
-                <XAxis type="number" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} width={80} />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="value" name="consultas" fill={CHART_COLORS.brand} radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <CardBody className="px-4 pt-2">
+            {isLoading ? <DashboardLoading className="h-[180px]" /> : summary?.specialties.length ? (
+              <SpecialtyChart specialties={summary.specialties} />
+            ) : (
+              <div className="h-[180px] flex items-center justify-center text-sm text-slate-500">
+                {summary && 'Nenhuma consulta no período'}
+              </div>
+            )}
           </CardBody>
         </Card>
       </div>
@@ -181,30 +284,39 @@ function AdminDoctorDashboard() {
           </div>
         </CardHeader>
         <CardBody className="p-0">
-          {apptLoading ? (
-            <PageLoader />
-          ) : !appointments?.items.length ? (
+          {confirmMutation.isError && (
+            <div className="px-6 py-3" role="alert"><Alert>Não foi possível confirmar a consulta.</Alert></div>
+          )}
+          {isLoading ? (
+            <DashboardLoading className="min-h-32" />
+          ) : !summary ? null : !summary.upcoming_appointments.length ? (
             <EmptyState
               icon={<Calendar className="w-7 h-7" />}
-              title="Nenhuma consulta agendada"
+              title="Nenhuma consulta futura agendada"
             />
           ) : (
             <div className="divide-y divide-slate-800/60">
-              {appointments.items.map((appt) => (
+              {summary.upcoming_appointments.map((appt) => (
                 <div
                   key={appt.id}
                   className="flex items-center justify-between px-6 py-3 hover:bg-slate-800/30 transition-colors"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-brand-500/10 flex items-center justify-center">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="w-8 h-8 shrink-0 rounded-lg bg-brand-500/10 flex items-center justify-center">
                       <Calendar className="w-4 h-4 text-brand-400" />
                     </div>
                     <div>
                       <p className="text-sm font-medium text-slate-200">
-                        {appt.specialty ?? appt.appointment_type}
+                        {appt.patient_name}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {professionalNames.get(appt.doctor_id)
+                          ?? (professionalsLoading ? 'Carregando profissional…' : 'Profissional indisponível')}
+                        {' · '}
+                        {appt.specialty ?? 'Sem especialidade'}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {formatDateTime(appt.scheduled_at)}
+                        {formatAppointmentDate(appt.scheduled_at)}
                       </p>
                     </div>
                   </div>
@@ -212,7 +324,7 @@ function AdminDoctorDashboard() {
                     <Badge className={STATUS_COLORS[appt.status]}>
                       {STATUS_LABELS[appt.status]}
                     </Badge>
-                    {appt.status === 'SCHEDULED' && (
+                    {canConfirm && appt.status === 'SCHEDULED' && (
                       <button
                         onClick={() => confirmMutation.mutate(appt.id)}
                         disabled={confirmMutation.isPending}
@@ -236,8 +348,8 @@ function AdminDoctorDashboard() {
 // Patient dashboard — simplified view
 function PatientDashboard() {
   const { user } = useAuthStore()
-  const todayDate = new Date().toISOString().split('T')[0]
-  const { data: appointments } = useAppointments({ page: 0, size: 100, sort_dir: 'asc', from_date: todayDate, to_date: todayDate })
+  const { data: appointments, isLoading, isError, refetch } = useDashboardPatientAppointments()
+  const formatAppointmentDate = appointmentDateFormatter(appointments?.time_zone)
 
   return (
     <div className="space-y-6">
@@ -288,7 +400,13 @@ function PatientDashboard() {
           <h3 className="text-sm font-semibold text-slate-200">Minhas consultas recentes</h3>
         </CardHeader>
         <CardBody className="p-0">
-          {!appointments?.items.length ? (
+          {isLoading ? (
+            <DashboardLoading className="min-h-32" />
+          ) : isError ? (
+            <div className="px-6 py-3">
+              <DashboardError message="Não foi possível carregar suas consultas." retry={() => void refetch()} />
+            </div>
+          ) : !appointments?.items.length ? (
             <EmptyState
               icon={<Calendar className="w-7 h-7" />}
               title="Nenhuma consulta encontrada"
@@ -299,9 +417,9 @@ function PatientDashboard() {
                 <div key={appt.id} className="flex items-center justify-between px-6 py-3">
                   <div>
                     <p className="text-sm font-medium text-slate-200">
-                      {appt.specialty ?? appt.appointment_type}
+                      {appt.specialty?.trim() || appt.appointment_type}
                     </p>
-                    <p className="text-xs text-slate-500">{formatDateTime(appt.scheduled_at)}</p>
+                    <p className="text-xs text-slate-500">{formatAppointmentDate(appt.scheduled_at)}</p>
                   </div>
                   <Badge className={STATUS_COLORS[appt.status]}>
                     {STATUS_LABELS[appt.status]}
@@ -317,7 +435,6 @@ function PatientDashboard() {
 }
 
 export function DashboardPage() {
-  const { user, role } = useAuthStore()
   const isPatient = useIsPatient()
 
   return (
