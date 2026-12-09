@@ -107,7 +107,7 @@ spring:
         - id: reporting
           uri: ${app.services.reporting}
           predicates:
-            - Path=/api/v1/reports/**,/api/v1/admin/**,/api/v1/audit/**
+            - Path=/api/v1/reports/**,/api/v1/reporting/schedules/**,/api/v1/admin/**,/api/v1/audit/**
           filters:
             - name: RequestRateLimiter
               args:

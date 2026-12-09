@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/schedules")
+@RequestMapping("/api/v1/reporting/schedules")
 public class ScheduleController {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;

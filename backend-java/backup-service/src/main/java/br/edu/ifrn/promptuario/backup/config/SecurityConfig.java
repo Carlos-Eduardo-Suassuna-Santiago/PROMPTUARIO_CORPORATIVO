@@ -50,7 +50,7 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/healthz").permitAll()
+                .requestMatchers(HttpMethod.GET, "/healthz", "/api/v1/backups/healthz").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/backups/status").hasRole("ADMIN")
