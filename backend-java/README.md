@@ -1,6 +1,8 @@
 # PROMPTUARIO
 
-Sistema de prontuário eletrônico (EHR) distribuído construído com FastAPI, RabbitMQ, PostgreSQL, MongoDB, Redis e MinIO.
+> **Referência vigente (05/12/2026):** este README descreve a stack atual em `backend-java`. Gateway, IAM, Patient-Clinical, Reporting e Backup usam Spring Boot/Java 21; o AI Service permanece em Python/FastAPI. As referências legadas a FastAPI em toda a plataforma e Celery no Reporting devem ser desconsideradas.
+
+Sistema de prontuário eletrônico (EHR) distribuído construído com Spring Boot/Java 21, Python/FastAPI, RabbitMQ, PostgreSQL, MongoDB, Redis e MinIO.
 
 ## Arquitetura
 
@@ -10,13 +12,13 @@ Internet → API Gateway :8000
              ├── Patient-Clinical        :8002  (Pacientes + Consultas, Prontuários, Prescrições — serviço unificado)
              ├── AI Service              :8004  (Análise clínica com LLM)
              └── Reporting Service       :8005  (Relatórios assíncronos)
+```
 
 > **Unificação Concluída (Fase 12):** `patient-service` e `clinical-service` foram
 > integralmente substituídos por `patient-clinical-service` (:8002, banco único
 > `patient_clinical_db`). As URLs públicas via Gateway (`/patients`,
 > `/appointments`, `/schedules`, `/records`) foram 100% preservadas. Os backups
-> os bancos anteriores estão arquivados fora da stack Java.
-```
+> Os bancos anteriores estão arquivados fora da stack Java.
 
 No `docker-compose.yml`, cada microserviço escuta em `8000` dentro do container e é exposto no host nas portas `8000` (gateway), `8001` (IAM), `8002` (patient-clinical), `8004` (AI) e `8005` (reporting). O endpoint de health padronizado é `/healthz`.
 
@@ -24,15 +26,15 @@ No `docker-compose.yml`, cada microserviço escuta em `8000` dentro do container
 
 | Camada       | Tecnologia                              |
 |--------------|-----------------------------------------|
-| API          | FastAPI 0.115 + Pydantic v2             |
-| Runtime      | Python 3.12                             |
+| API          | Spring Boot 3.3.4 + Spring Cloud Gateway |
+| Runtime      | Java 21; Python 3.12 no AI Service      |
 | Auth         | JWT (HS256) + Redis blacklist           |
 | Mensageria   | RabbitMQ 3.13 (aio-pika)               |
-| BD Relacional| PostgreSQL 15 (SQLAlchemy 2 async)      |
-| BD Documentos| MongoDB 7 (Motor async)                 |
+| BD Relacional| PostgreSQL 15 (JPA/Flyway)              |
+| BD Documentos| MongoDB 7 (AI Service Python)            |
 | Cache        | Redis 7                                 |
 | Storage      | MinIO (S3-compatible)                   |
-| Workers      | Spring AMQP interno (Patient-Clinical) + Celery (Reporting) |
+| Workers      | Spring AMQP interno (Patient-Clinical)  |
 | Containers   | Docker + Docker Compose                 |
 
 ## Pré-requisitos
@@ -500,7 +502,7 @@ docker compose logs backup-service --tail=100
 
 - [Infraestrutura Distribuída (Docker)](../DOCUMENTATION/ETAPA_10_Infraestrutura_Distribuida_Docker_Rabbitmq_Postgresql.md) — Orquestração com Docker Compose, volumes e redes
 - [Eventos e Mensageria (RabbitMQ)](../DOCUMENTATION/ETAPA_2_Eventos_Rabbitmq%20_Arquitetura_Event_Driven.md) — Arquitetura orientada a eventos
-- [Observabilidade](../DOCUMENTATION/ETAPA_11_Observabilidade_Distribuida_Prometheus_Grafana_Loki.md) — Prometheus, Grafana, Loki e Jaeger
+- [Observabilidade](../DOCUMENTATION/ETAPA_11_Observabilidade_Distribuida_Prometheus_Grafana_Loki.md) — Prometheus, Grafana, Jaeger e OTEL
 - [CI/CD](../DOCUMENTATION/ETAPA_12_Cicd_Distribuido_Github_Actions_Docker.md) — Pipeline de integração contínua com GitHub Actions
 - [Backup e Restore](../DOCUMENTATION/OPERACIONAL_BACKUP_RESTORE.md) — Procedimentos operacionais de backup e recuperação
 
